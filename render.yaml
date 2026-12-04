@@ -15,7 +15,7 @@ services:
       - key: WATCH_ADMIN_PASSWORD
         sync: false
       - key: WATCH_SETTINGS_KEY
-        sync: false
+        generateValue: true
       - key: WATCH_REDIS_URL
         sync: false
       - key: WATCH_REDIS_TOKEN

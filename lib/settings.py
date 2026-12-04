@@ -1,5 +1,6 @@
 """Private settings and the last public scan snapshot."""
 
+import base64
 import json
 import os
 from pathlib import Path
@@ -28,7 +29,9 @@ class Store:
         if not self.available:
             raise StorageError("Configure persistent settings storage in Render")
         try:
-            cipher = Fernet(self.key.encode())
+            # Render generates standard Base64. Fernet expects URL-safe Base64.
+            key = base64.b64decode(self.key.strip(), altchars=b"-_", validate=True)
+            cipher = Fernet(base64.urlsafe_b64encode(key))
             encoded = cipher.encrypt(json.dumps(value).encode()).decode() if value is not None else None
             if self.path and not os.getenv("RENDER"):
                 path = Path(self.path) / (name + ".enc")

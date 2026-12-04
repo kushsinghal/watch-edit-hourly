@@ -11,10 +11,12 @@ Install `requirements.txt`, configure `.env.example` values in the process envir
 ### Control room
 
 Open `/admin` and sign in with `WATCH_ADMIN_USER` (default `admin`) and `WATCH_ADMIN_PASSWORD`.
-Use a dedicated password for this site. To save settings, set `WATCH_REDIS_URL`
-and `WATCH_REDIS_TOKEN` from a dedicated Upstash Redis database and create a
-stable `WATCH_SETTINGS_KEY` with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
-Put these values in Render's private environment settings. Save and redeploy.
+Use a dedicated password for this site. Create a Redis database in the
+[Upstash console](https://console.upstash.com/). In the database's REST API
+panel, copy its HTTPS URL and its write-capable token into `WATCH_REDIS_URL`
+and `WATCH_REDIS_TOKEN` in Render. Click **Generate** beside
+`WATCH_SETTINGS_KEY` to create the encryption key. Choose
+**Save, rebuild, and deploy**. Then sign in to the control room.
 Keep the encryption key when changing the admin password. For local testing,
 `WATCH_LOCAL_STATE_DIR` can replace the Redis settings.
 

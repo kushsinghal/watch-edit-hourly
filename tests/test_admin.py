@@ -13,6 +13,14 @@ from lib.affiliate import verify
 
 
 class AdminTests(unittest.IsolatedAsyncioTestCase):
+    async def test_render_generated_standard_base64_key(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
+            "WATCH_LOCAL_STATE_DIR": directory, "WATCH_SETTINGS_KEY": base64.b64encode(b"\xff" * 32).decode(),
+        }):
+            store = server.Store()
+            await store.exchange("settings", {"paused": True})
+            self.assertEqual(await store.exchange("settings"), {"paused": True})
+
     async def test_private_settings_survive_restart_and_hide_secrets(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
             "WATCH_LOCAL_STATE_DIR": directory, "WATCH_SETTINGS_KEY": Fernet.generate_key().decode(),
