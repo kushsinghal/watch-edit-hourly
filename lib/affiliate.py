@@ -10,15 +10,28 @@ HOSTS = {"Sankmo": {"fkrt.site"}, "ExtraPe": {"fkrt.co", "extp.in"}, "EarnKaro":
 SHORT_HOSTS = set().union(*HOSTS.values()) | {"fkrt.it", "fkrt.in", "fkrtt.in", "fkrt.cc", "earnly.in", "bitli.in"}
 PRODUCT_HOSTS = {"flipkart.com", "www.flipkart.com", "dl.flipkart.com", "m.flipkart.com", "1.www.flipkart.com"}
 LINK = re.compile(r"https://[^\s<>\"'\\,)]+")
+ACCESS_TOKEN = re.compile(r"\baccessToken[\s\"']*[:=]\s*[\"']?([A-Za-z0-9._~+/=-]+)")
 
 
 def token_for(provider, raw):
-    value = raw.strip()
-    if provider in ("Sankmo", "ExtraPe") and "accessToken=" in value:
-        value = value.split("accessToken=", 1)[1].split(";", 1)[0].strip().strip('"')
+    value = raw.strip().strip("\"'")
+    match = ACCESS_TOKEN.search(value) if provider in ("Sankmo", "ExtraPe") else None
+    if match:
+        value = match[1]
+    if value.lower().startswith("bearer "):
+        value = value[7:].strip()
     if not re.fullmatch(r"[A-Za-z0-9._~+/=-]{8,4000}", value):
         raise ValueError("Enter a valid " + provider + " token")
     return value
+
+
+def valid_short_link(link):
+    try:
+        url = urlsplit(link) if isinstance(link, str) else None
+        return bool(url and url.scheme == "https" and url.hostname in set().union(*HOSTS.values())
+                    and url.port in (None, 443) and not url.username and not url.password)
+    except ValueError:
+        return False
 
 
 async def verify(client, link, pid, lid):
@@ -56,8 +69,8 @@ async def convert(client, provider, token, link, pid, lid):
                                     headers={"accessToken": token})
         response.raise_for_status()
         payload = response.json()
-    candidates = {value.rstrip(".") for value in LINK.findall(str(payload))
-                  if urlsplit(value).hostname in HOSTS[provider]}
+    candidates = {value.rstrip(".") for value in LINK.findall(str(payload).replace("\\/", "/"))
+                  if valid_short_link(value) and urlsplit(value).hostname in HOSTS[provider]}
     if len(candidates) != 1:
         return None
     result = candidates.pop()

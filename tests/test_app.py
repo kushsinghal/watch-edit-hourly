@@ -97,7 +97,7 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["total"], 285)
         self.assertEqual(payload["verifiedCount"], 0)
         self.assertEqual(len({item["id"] for item in payload["items"]}), 285)
-        self.assertTrue(all(item["image"] and item["url"].startswith("https://www.flipkart.com/") for item in payload["items"]))
+        self.assertTrue(all(item["image"] and item["url"] is None for item in payload["items"]))
         for item in payload["items"]:
             self.assertEqual(item["offerStatus"], "unverified")
             for key in ("price", "coins", "pct", "verifiedAt", "mrp"):
@@ -119,10 +119,23 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["verifiedCount"], 1)
         self.assertEqual(row["title"], candidate["title"])
         self.assertEqual(row["pct"], 50)
-        self.assertIn(candidate["productId"], row["url"])
-        self.assertIn(candidate["listingId"], row["url"])
-        self.assertNotIn("attacker", row["url"])
+        self.assertEqual(row["productId"], candidate["productId"])
+        self.assertEqual(row["id"], candidate["listingId"])
+        self.assertIsNone(row["url"])
         self.assertNotIn("attacker", row["image"])
+
+    async def test_verified_affiliate_links_are_independent_of_offer_expiry(self):
+        lid = server.WATCHES[0]["listingId"]
+        self.collection.settings = {"affiliateRevision": "saved", "providers": {"Sankmo": "token"}}
+        self.collection.link_revision = "saved"
+        self.collection.links = {lid: "https://fkrt.site/owner-link"}
+        payload = (await self.client.get("/api/deals")).json()
+        row = next(item for item in payload["items"] if item["id"] == lid)
+        self.assertEqual(row["url"], "https://fkrt.site/owner-link")
+        self.assertIsNone(row["price"])
+        self.collection.settings["affiliateRevision"] = "changed"
+        payload = (await self.client.get("/api/deals")).json()
+        self.assertIsNone(next(item for item in payload["items"] if item["id"] == lid)["url"])
 
     async def test_catalog_brand_prefers_watch_title_over_incorrect_source_brand(self):
         payload = (await self.client.get("/api/deals")).json()

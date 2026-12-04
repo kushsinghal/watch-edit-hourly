@@ -3,6 +3,7 @@
 import base64
 import json
 import os
+import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -17,9 +18,18 @@ class StorageError(RuntimeError):
 class Store:
     def __init__(self):
         self.path = os.getenv("WATCH_LOCAL_STATE_DIR")
-        self.url = os.getenv("WATCH_REDIS_URL", "").rstrip("/")
-        self.token = os.getenv("WATCH_REDIS_TOKEN")
+        self.url = self.setting("WATCH_REDIS_URL", "UPSTASH_REDIS_REST_URL").rstrip("/")
+        self.token = self.setting("WATCH_REDIS_TOKEN", "UPSTASH_REDIS_REST_TOKEN")
         self.key = os.getenv("WATCH_SETTINGS_KEY")
+
+    @staticmethod
+    def setting(name, upstash_name):
+        value = os.getenv(name, "").strip()
+        for line in value.splitlines():
+            key, _, content = line.partition("=")
+            if key.strip() == upstash_name:
+                return content.strip().strip("\"'")
+        return value.strip("\"'")
 
     @property
     def available(self):
@@ -29,9 +39,13 @@ class Store:
         if not self.available:
             raise StorageError("Configure persistent settings storage in Render")
         try:
-            # Render generates standard Base64. Fernet expects URL-safe Base64.
-            key = base64.b64decode(self.key.strip(), altchars=b"-_", validate=True)
+            raw_key = self.key.strip().strip("\"'")
+            key = bytes.fromhex(raw_key) if re.fullmatch(r"[0-9a-fA-F]{64}", raw_key) else base64.b64decode(
+                raw_key + "=" * (-len(raw_key) % 4), altchars=b"-_", validate=True)
             cipher = Fernet(base64.urlsafe_b64encode(key))
+        except ValueError:
+            raise StorageError("WATCH_SETTINGS_KEY must be a Base64 or hexadecimal 32-byte key.") from None
+        try:
             encoded = cipher.encrypt(json.dumps(value).encode()).decode() if value is not None else None
             if self.path and not os.getenv("RENDER"):
                 path = Path(self.path) / (name + ".enc")
@@ -48,11 +62,13 @@ class Store:
                 if (endpoint.scheme != "https" or not (endpoint.hostname or "").endswith(".upstash.io")
                         or endpoint.username or endpoint.password or endpoint.port not in (None, 443)
                         or endpoint.path or endpoint.query or endpoint.fragment or not self.token):
-                    raise ValueError
+                    raise StorageError("WATCH_REDIS_URL must be the HTTPS Upstash endpoint.")
                 key = "watch-edit:" + name
                 command = ["GET", key] if encoded is None else ["SET", key, encoded]
                 async with httpx.AsyncClient(timeout=6, follow_redirects=False, trust_env=False) as client:
                     response = await client.post(self.url, json=command, headers={"Authorization": "Bearer " + self.token})
+                    if response.status_code in (401, 403):
+                        raise StorageError("Upstash rejected WATCH_REDIS_TOKEN. Use the write-capable REST token.")
                     response.raise_for_status()
                     result = response.json()["result"]
                     if encoded is not None:
@@ -60,5 +76,9 @@ class Store:
                             raise ValueError
                         return
             return json.loads(cipher.decrypt(result.encode())) if result is not None else None
+        except StorageError:
+            raise
+        except httpx.HTTPError:
+            raise StorageError("Watch Edit could not reach the Upstash database.") from None
         except Exception:
-            raise StorageError("Unable to read or save private settings storage") from None
+            raise StorageError("Unable to read or save encrypted Watch Edit data.") from None

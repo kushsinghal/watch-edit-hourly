@@ -6,6 +6,8 @@ import hmac
 import json
 import os
 import re
+import secrets
+import time
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -17,18 +19,32 @@ from lib.affiliate import PROVIDERS, token_for
 from lib.settings import StorageError
 
 NO_CACHE = {"Cache-Control": "no-store", "X-Robots-Tag": "noindex"}
+VISIBILITY_COOKIE = "watch_edit_admin"
+VISIBILITY_TTL = 8 * 3600
+VISIBILITY_KEY = secrets.token_bytes(32)
+
+
+def admin_credentials():
+    password = os.getenv("WATCH_ADMIN_PASSWORD")
+    if not password:
+        return None
+    user = os.getenv("WATCH_ADMIN_ID") or os.getenv("WATCH_ADMIN_USER") or "admin"
+    return f"{user}:{password}".encode()
+
+
+def visibility_signature(expires, credentials):
+    return hmac.digest(VISIBILITY_KEY, str(expires).encode() + b":" + credentials, "sha256").hex()
 
 
 def denied(request):
-    password = os.getenv("WATCH_ADMIN_PASSWORD")
-    if not password:
+    expected = admin_credentials()
+    if expected is None:
         return JSONResponse({"error": "Control room is disabled"}, status_code=404, headers=NO_CACHE)
     scheme, _, encoded = request.headers.get("authorization", "").partition(" ")
     try:
         entered = base64.b64decode(encoded, validate=True) if scheme.lower() == "basic" else b""
     except (ValueError, binascii.Error):
         entered = b""
-    expected = (os.getenv("WATCH_ADMIN_USER", "admin") + ":" + password).encode()
     if not hmac.compare_digest(entered, expected):
         return JSONResponse({"error": "Admin sign-in required"}, status_code=401, headers={
             **NO_CACHE, "WWW-Authenticate": 'Basic realm="The Watch Edit Control Room", charset="UTF-8"',
@@ -57,9 +73,13 @@ def status_for(collection, count):
         "pincode": settings.get("pincode", os.getenv("CHECK_PINCODE", "110001")),
         "intervalHours": settings.get("intervalHours", 1), "paused": settings.get("paused", False),
         "storageReady": collection.store.available and not collection.storage_error,
+        "checkIssue": collection.check_issue(),
         "configured": collection.configured(), "running": running, "progress": collection.progress if running else {},
         "lastRun": collection.report, "lastCheckedAt": collection.updated_at, "nextEligibleAt": next_check,
         "total": count, "environmentAccounts": "accounts" not in settings,
+        "primaryProvider": next(iter(settings.get("providers", {})), None),
+        "affiliate": {**collection.link_report, "converted": len(collection.current_links())},
+        "affiliateRunning": bool(collection.link_task and not collection.link_task.done()),
     }
 
 
@@ -99,19 +119,42 @@ def updated_settings(body, collection):
             providers[name] = before_providers[name]
         else:
             raise ValueError("Enter the " + name + " token")
+    primary = body.get("primaryProvider")
+    if primary is not None:
+        if not isinstance(primary, str) or primary not in providers:
+            raise ValueError("Choose an enabled primary converter")
+        providers = {primary: providers[primary], **providers}
     return {
         "accounts": [{"label": a.label, "cookie": a.cookie, "proxy": a.proxy} for a in accounts],
         "providers": providers, "pincode": pincode, "intervalHours": hours, "paused": paused,
         "revision": uuid4().hex, "affiliateRevision": collection.settings.get("affiliateRevision")
-        if before_providers == providers else uuid4().hex,
+        if list(before_providers.items()) == list(providers.items()) else uuid4().hex,
     }
 
 
 def install_admin(app, get_collection, assets, count):
+    @app.get("/api/admin/visibility")
+    async def visibility(request: Request):
+        credentials = admin_credentials()
+        expiry, _, signature = request.cookies.get(VISIBILITY_COOKIE, "").partition(".")
+        visible = bool(credentials and re.fullmatch(r"[0-9]{1,12}", expiry)
+                       and re.fullmatch(r"[0-9a-f]{64}", signature)
+                       and int(expiry) >= time.time()
+                       and hmac.compare_digest(signature, visibility_signature(expiry, credentials)))
+        return JSONResponse({"visible": visible}, headers=NO_CACHE)
+
     @app.get("/admin")
     @app.get("/admin/")
     async def page(request: Request):
-        return denied(request) or FileResponse(assets / "index.html", headers=NO_CACHE)
+        blocked = denied(request)
+        if blocked:
+            return blocked
+        response = FileResponse(assets / "index.html", headers=NO_CACHE)
+        expires = int(time.time()) + VISIBILITY_TTL
+        response.set_cookie(VISIBILITY_COOKIE, f"{expires}.{visibility_signature(expires, admin_credentials())}",
+                            max_age=VISIBILITY_TTL, httponly=True, secure=request.url.scheme == "https" or bool(os.getenv("RENDER")),
+                            samesite="strict")
+        return response
 
     @app.get("/admin/{asset}")
     async def asset(request: Request, asset: str):
@@ -165,3 +208,13 @@ def install_admin(app, get_collection, assets, count):
         if not collection.configured():
             return error("Add a working Flipkart account before checking", 503)
         return JSONResponse({"status": await collection.start(manual=True)}, status_code=202, headers=NO_CACHE)
+
+    @app.post("/api/admin/affiliate")
+    async def affiliate(request: Request):
+        blocked = check_write(request)
+        if blocked:
+            return blocked
+        collection = get_collection()
+        if collection.storage_error or not collection.store.available or not collection.settings.get("providers"):
+            return error("Save at least one affiliate converter before converting links.", 503)
+        return JSONResponse({"status": collection.start_links()}, status_code=202, headers=NO_CACHE)

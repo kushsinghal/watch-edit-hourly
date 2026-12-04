@@ -9,7 +9,10 @@ const resultCount = document.querySelector('#result-count');
 const updatedAt = document.querySelector('#updated-at');
 const catalogStatus = document.querySelector('#catalog-status');
 const pageCount = document.querySelector('#page-count');
-const showMore = document.querySelector('#show-more');
+const pagination = document.querySelector('.pagination');
+const pageButtons = document.querySelector('#page-buttons');
+const controlRoom = document.querySelector('#control-room');
+const pageSize = 24;
 
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const numbers = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
@@ -21,7 +24,7 @@ let state = 'loading';
 let checkedAt = null;
 let refreshing = false;
 let signature = '';
-let visibleLimit = 24;
+let page = 1;
 
 function safeUrl(value, image = false, affiliate = false) {
   try {
@@ -95,17 +98,20 @@ function card(item) {
       const mrp = element.querySelector('.mrp');
       mrp.textContent = rupees.format(item.mrp);
       mrp.hidden = false;
+      const discount = element.querySelector('.discount');
+      discount.textContent = numbers.format(Math.round((1 - item.price / item.mrp) * 100)) + '% off';
+      discount.hidden = false;
     }
     element.querySelector('.coins').textContent = numbers.format(item.coins) + ' SuperCoins';
-  }
+  } else element.querySelector('.offer-pending').hidden = false;
   const link = element.querySelector('.product-link');
   if (item.url) link.href = item.url;
   else {
-    link.removeAttribute('href');
-    link.classList.add('pending-link');
+    link.hidden = true;
+    if (item.verified) element.querySelector('.link-pending').hidden = false;
   }
   link.dataset.id = item.id;
-  link.textContent = !item.url ? 'Link pending verification' : item.verified ? 'View offer on Flipkart' : 'View price on Flipkart';
+  link.textContent = item.verified ? 'View offer on Flipkart ↗' : 'View on Flipkart ↗';
   link.setAttribute('aria-label', 'View ' + item.title + ' on Flipkart');
   return element;
 }
@@ -122,6 +128,67 @@ function refreshAge() {
   updatedAt.title = stamp.toLocaleString('en-IN');
 }
 
+function readLocation() {
+  const params = new URLSearchParams(location.search);
+  const requestedPage = Number(params.get('page'));
+  page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+  search.value = params.get('q') || '';
+  reward.value = ['50', '90'].includes(params.get('reward')) ? params.get('reward') : '';
+  sort.value = [...sort.options].some(option => option.value === params.get('sort')) ? params.get('sort') : 'collection';
+  const brand = params.get('brand') || '';
+  if (brand && ![...brandSelect.options].some(option => option.value === brand)) brandSelect.add(new Option(brand, brand));
+  brandSelect.value = brand;
+}
+
+function syncLocation(push = false) {
+  const url = new URL(location.href);
+  for (const [key, value] of Object.entries({
+    page: page > 1 ? page : '', q: search.value.trim(), brand: brandSelect.value,
+    reward: reward.value, sort: sort.value === 'collection' ? '' : sort.value,
+  })) {
+    if (value) url.searchParams.set(key, value);
+    else url.searchParams.delete(key);
+  }
+  if (url.href !== location.href) history[push ? 'pushState' : 'replaceState'](null, '', url);
+}
+
+function renderPages(total, first, last, count) {
+  pagination.hidden = total < 2;
+  pageCount.textContent = 'Page ' + page + ' of ' + total + ' · ' + (first + 1) + '–' + last + ' of ' + count;
+  function button(label, target, description, current = false) {
+    const control = document.createElement('button');
+    control.type = 'button';
+    control.textContent = label;
+    control.setAttribute('aria-label', description);
+    if (current) control.setAttribute('aria-current', 'page');
+    control.disabled = target < 1 || target > total || current;
+    control.addEventListener('click', () => {
+      page = target;
+      syncLocation(true);
+      render();
+      document.querySelector('#collection-title').focus({ preventScroll: true });
+      document.querySelector('#collection').scrollIntoView();
+    });
+    return control;
+  }
+  const controls = [button('Previous', page - 1, 'Previous page')];
+  let previous = 0;
+  const windowed = total <= 5 ? Array.from({ length: total }, (_, index) => index + 1) :
+    [...new Set([1, page - 1, page, page + 1, total])].filter(value => value >= 1 && value <= total).sort((a, b) => a - b);
+  for (const value of windowed) {
+    if (value > previous + 1) {
+      const spacer = document.createElement('span');
+      spacer.textContent = '…';
+      spacer.setAttribute('aria-hidden', 'true');
+      controls.push(spacer);
+    }
+    controls.push(button(String(value), value, 'Page ' + value, page === value));
+    previous = value;
+  }
+  controls.push(button('Next', page + 1, 'Next page'));
+  pageButtons.replaceChildren(...controls);
+}
+
 function render() {
   const terms = search.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const shown = items.filter(item => {
@@ -132,13 +199,19 @@ function render() {
   if (sort.value === 'price') shown.sort((a, b) => (a.verified ? a.price : Infinity) - (b.verified ? b.price : Infinity));
   else if (sort.value === 'latest') shown.sort((a, b) => String(b.verifiedAt || '').localeCompare(String(a.verifiedAt || '')));
   else if (sort.value === 'reward') shown.sort((a, b) => (b.verified ? b.pct : -1) - (a.verified ? a.pct : -1));
-  const visible = shown.slice(0, visibleLimit);
+  else shown.sort((a, b) => Number(b.verified) - Number(a.verified));
+  const totalPages = Math.max(1, Math.ceil(shown.length / pageSize));
+  if (state !== 'loading' && state !== 'error') {
+    page = Math.min(page, totalPages);
+    syncLocation();
+  }
+  const first = (page - 1) * pageSize;
+  const visible = shown.slice(first, first + pageSize);
   const focused = document.activeElement?.dataset.id;
   products.replaceChildren(...visible.map(card));
   if (focused) [...products.querySelectorAll('a')].find(link => link.dataset.id === focused)?.focus({ preventScroll: true });
   resultCount.textContent = state === 'loading' ? 'Loading watches' : shown.length + (shown.length === 1 ? ' watch' : ' watches');
-  pageCount.textContent = shown.length ? 'Showing ' + visible.length + ' of ' + shown.length + ' watches' : '';
-  showMore.hidden = visible.length >= shown.length;
+  renderPages(totalPages, first, first + visible.length, shown.length);
   message.hidden = shown.length > 0;
   let text = 'No watches match these filters. Try another brand or search.';
   if (state === 'loading') text = 'Loading the watch collection…';
@@ -181,14 +254,26 @@ async function refresh() {
 }
 
 function filterChanged() {
-  visibleLimit = 24;
+  page = 1;
+  syncLocation();
   render();
+}
+
+async function showAdminLink() {
+  try {
+    const response = await fetch('/api/admin/visibility', { cache: 'no-store' });
+    controlRoom.hidden = !response.ok || !(await response.json()).visible;
+  } catch {
+    controlRoom.hidden = true;
+  }
 }
 
 document.querySelector('.filters').addEventListener('submit', event => event.preventDefault());
 search.addEventListener('input', filterChanged);
 for (const select of [reward, brandSelect, sort]) select.addEventListener('change', filterChanged);
-showMore.addEventListener('click', () => { visibleLimit += 24; render(); });
+readLocation();
+window.addEventListener('popstate', () => { readLocation(); render(); });
+window.addEventListener('pageshow', showAdminLink);
 document.addEventListener('visibilitychange', refresh);
 setInterval(refresh, 5 * 60000);
 setInterval(() => { if (!document.hidden) refreshAge(); }, 60000);

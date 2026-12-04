@@ -65,3 +65,17 @@ class AdminTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(await verify(client, "https://fkrt.site/match", pid, lid))
             self.assertFalse(await verify(client, "https://fkrt.site/other", pid, lid))
             self.assertFalse(await verify(client, "https://elsewhere.invalid/match", pid, lid))
+
+    async def test_admin_id_and_storefront_visibility_require_sign_in(self):
+        with patch.dict(os.environ, {"WATCH_ADMIN_ID": "watch-owner", "WATCH_ADMIN_USER": "legacy",
+                                    "WATCH_ADMIN_PASSWORD": "test-password"}):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url="https://test") as client:
+                self.assertEqual((await client.get("/api/admin/visibility")).json(), {"visible": False})
+                self.assertEqual((await client.get("/admin", auth=("legacy", "test-password"))).status_code, 401)
+                allowed = await client.get("/admin", auth=("watch-owner", "test-password"))
+                self.assertEqual(allowed.status_code, 200)
+                self.assertIn("HttpOnly", allowed.headers["set-cookie"])
+                self.assertEqual((await client.get("/api/admin/visibility")).json(), {"visible": True})
+                self.assertEqual((await client.get("/api/admin/settings")).status_code, 401)
+                with patch.dict(os.environ, {"WATCH_ADMIN_PASSWORD": "new-test-password"}):
+                    self.assertEqual((await client.get("/api/admin/visibility")).json(), {"visible": False})

@@ -5,19 +5,25 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Control Room · The Watch Edit</title>
-  <link rel="stylesheet" href="/admin/control.css">
-  <script src="/admin/control.js" defer></script>
+  <link rel="stylesheet" href="/admin/control.css?v=2">
+  <script src="/admin/control.js?v=2" defer></script>
 </head>
 <body>
   <header><div class="frame"><strong>The Watch Edit</strong><a href="/">View storefront</a></div></header>
   <main class="frame">
     <h1>Control Room</h1>
     <p id="notice" role="status">Loading private settings…</p>
+    <div class="tabs" role="tablist" aria-label="Control Room">
+      <button type="button" id="accounts-tab" role="tab" aria-selected="true" aria-controls="accounts-panel">Accounts</button>
+      <button type="button" id="affiliate-tab" role="tab" aria-selected="false" aria-controls="affiliate-panel" tabindex="-1">Affiliate Setup</button>
+    </div>
+    <form id="settings" novalidate>
+    <div id="accounts-panel" role="tabpanel" aria-labelledby="accounts-tab">
     <section aria-labelledby="run-title">
       <div class="section-head"><h2 id="run-title">Watch checks</h2><button id="run" type="button" disabled>Check now</button></div>
+      <p id="check-issue" class="help" hidden></p>
       <dl id="stats"></dl>
     </section>
-    <form id="settings">
       <section aria-labelledby="schedule-title">
         <h2 id="schedule-title">Schedule</h2>
         <div class="schedule">
@@ -33,11 +39,16 @@
         <p id="migration" class="help" hidden>Existing accounts will be saved here when you save settings.</p>
         <div id="accounts"></div>
       </section>
+    </div>
+    <div id="affiliate-panel" role="tabpanel" aria-labelledby="affiliate-tab" hidden>
       <section aria-labelledby="affiliate-title">
-        <h2 id="affiliate-title">Affiliate converters</h2>
-        <p class="help">Enable the providers you use and enter a token. Verified links must resolve to the exact seller listing.</p>
+        <div class="section-head"><h2 id="affiliate-title">Affiliate conversion</h2><button id="convert" type="button" disabled>Convert catalog links</button></div>
+        <p id="affiliate-status" class="help" role="status"></p>
+        <p class="help">Enable your networks and save their credentials. The primary network runs first, then the remaining enabled networks. A link goes live after it resolves to the exact Flipkart seller listing.</p>
+        <label class="primary-provider">Primary converter <select id="primary-provider" aria-label="Primary converter"></select></label>
         <div id="providers" class="providers"></div>
       </section>
+    </div>
       <div class="save"><button id="save" disabled>Save settings</button></div>
     </form>
   </main>

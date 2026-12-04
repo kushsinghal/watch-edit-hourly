@@ -3,30 +3,30 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#1c2421">
+  <meta name="theme-color" content="#171c32">
   <meta name="description" content="Discover a collection of watches on Flipkart. Explore brands and compare verified SuperCoin offers.">
   <title>The Watch Edit · Discover your next watch</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/catalog.css?v=3">
-  <script src="/catalog.js?v=3" defer></script>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/catalog.css?v=4">
+  <script src="/catalog.js?v=4" defer></script>
 </head>
 <body>
   <a class="skip" href="#collection">Skip to the watches</a>
   <header class="site-header">
     <div class="frame masthead">
       <a class="wordmark" href="/" aria-label="The Watch Edit home"><span class="clock-mark" aria-hidden="true"></span><span>THE WATCH <strong>EDIT</strong></span></a>
-      <nav aria-label="Main navigation"><a href="#collection">The collection</a><a href="#offer-guide">About the offers</a></nav>
+      <nav aria-label="Main navigation"><a href="#collection">Collection</a><a href="#offer-guide">About SuperCoins</a><a href="/admin" id="control-room" hidden>Control Room</a></nav>
     </div>
   </header>
   <main class="frame">
     <section class="hero" aria-labelledby="page-title">
       <div class="hero-copy">
-        <p class="eyebrow">Watches on Flipkart</p>
-        <h1 id="page-title">The watch<br><em>collection.</em></h1>
-        <p class="hero-description">Explore watches from leading brands. See current prices and SuperCoin rewards after offers are verified.</p>
-        <a class="primary-link" href="#collection">Browse the watches</a>
+        <p class="eyebrow">Flipkart watch deals</p>
+        <h1 id="page-title">Find your<br>next watch.</h1>
+        <p class="hero-description">Compare prices and SuperCoin rewards across the collection.</p>
+        <a class="primary-link" href="#collection">Shop the collection <span aria-hidden="true">↓</span></a>
       </div>
       <a class="hero-product" href="#collection" aria-label="Browse the watch collection">
         <span class="hero-image"><img src="https://rukmini1.flixcart.com/image/832/832/xif0q/watch/m/u/y/-original-imahz8y2z9gsxw68.jpeg?q=80" width="480" height="480" alt="Titan Edge watch with a black dial and black leather strap" fetchpriority="high"></span>
@@ -34,7 +34,7 @@
       </a>
     </section>
     <section id="collection" class="collection" aria-labelledby="collection-title">
-      <div class="collection-heading"><div><p class="eyebrow">The collection</p><h2 id="collection-title">Find your watch.</h2></div><p id="catalog-status">Loading the collection…</p></div>
+      <div class="collection-heading"><h2 id="collection-title" tabindex="-1">Watch collection</h2><p id="catalog-status">Loading the collection…</p></div>
       <form class="filters" role="search">
         <label class="search-field"><span>Search the collection</span><input id="search" type="search" placeholder="Brand, model or style" autocomplete="off"></label>
         <label><span>Brand</span><select id="brand"><option value="">All brands</option></select></label>
@@ -44,16 +44,16 @@
       <div class="collection-meta"><p id="result-count" aria-live="polite">Loading watches</p><p id="updated-at">Live offers appear after verification</p></div>
       <div id="message" class="message" role="status"><p>Loading the watch collection…</p></div>
       <div id="products" class="products"></div>
-      <div class="load-more"><p id="page-count"></p><button id="show-more" type="button" hidden>Show more watches</button></div>
+      <nav class="pagination" aria-label="Collection pages" hidden><p id="page-count"></p><div id="page-buttons"></div></nav>
       <noscript><p class="message">Enable JavaScript to browse the watch collection.</p></noscript>
     </section>
-    <section id="offer-guide" class="offer-guide" aria-labelledby="offer-title"><h2 id="offer-title">About the SuperCoin offers</h2><p>Prices and SuperCoin rewards appear after a current offer check. Watches awaiting verification remain available to browse. Offers can vary by account and delivery location, so confirm the reward at Flipkart checkout.</p></section>
+    <section id="offer-guide" class="offer-guide" aria-labelledby="offer-title"><h2 id="offer-title">About SuperCoins</h2><p>Prices and SuperCoin rewards reflect the latest verified offer. Rewards and delivery can vary by account and pincode. Confirm the offer at Flipkart checkout.</p></section>
   </main>
   <footer class="frame footer"><a class="footer-brand" href="/">The Watch Edit</a><p>We may earn a commission from product links.</p><a href="#collection">Back to the collection</a></footer>
   <template id="product-template">
     <article class="product">
       <div class="product-image"><img loading="lazy" decoding="async" width="400" height="400" alt=""><span class="reward-badge" hidden></span></div>
-      <div class="product-info"><p class="product-brand"></p><h3></h3><div class="offer-details" hidden><div class="prices"><strong class="price"></strong><del class="mrp" hidden></del></div><p class="coins"></p></div><a class="product-link" target="_blank" rel="noopener noreferrer">View price on Flipkart</a></div>
+      <div class="product-info"><p class="product-brand"></p><h3></h3><div class="offer-details" hidden><div class="prices"><strong class="price"></strong><del class="mrp" hidden></del><span class="discount" hidden></span></div><p class="coins"></p></div><p class="offer-pending" hidden>Offer awaiting verification</p><a class="product-link" target="_blank" rel="noopener noreferrer sponsored">View on Flipkart</a><p class="link-pending" hidden>Shopping link pending</p></div>
     </article>
   </template>
 </body>

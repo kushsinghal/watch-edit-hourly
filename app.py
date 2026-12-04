@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 
 from lib.accounts import AccountPool, AccountSettingsError, load_accounts
 from lib.admin import install_admin
-from lib.affiliate import convert
+from lib.affiliate import convert, valid_short_link
 from lib.flipkart import AuthenticationRequired, CheckUnavailable, check
 from lib.settings import Store, StorageError
 
@@ -92,7 +92,11 @@ class Collection:
         self.progress = {}
         self.settings = {}
         self.store = Store()
-        self.storage_error = False
+        self.storage_error = None
+        self.link_task = None
+        self.link_report = {}
+        self.links = {}
+        self.link_revision = None
 
     def accounts(self):
         if "accounts" in self.settings:
@@ -107,19 +111,42 @@ class Collection:
             return
         try:
             self.settings = await self.store.exchange("settings") or {}
+        except StorageError as exc:
+            self.storage_error = str(exc)
+            logger.warning("Watch settings unavailable: %s", exc)
+            return
+        try:
             snapshot = await self.store.exchange("snapshot") or {}
             self.items = snapshot.get("items", [])
             self.report = snapshot.get("report", {})
             self.last_started = snapshot.get("lastStarted")
             self.updated_at = snapshot.get("updatedAt")
         except StorageError:
-            self.storage_error = True
+            logger.warning("Could not restore watch offer snapshot")
+        revision = self.settings.get("affiliateRevision")
+        try:
+            stored = await self.store.exchange("links") or {}
+            if stored.get("revision") == revision:
+                self.links = {lid: url for lid, url in stored.get("links", {}).items() if valid_short_link(url)}
+                self.link_report = stored.get("report", {})
+        except StorageError:
+            logger.warning("Could not restore affiliate links")
+        self.link_revision = revision
+        if self.settings.get("providers"):
+            for item in self.items:
+                if item.get("affiliateRevision") == revision and valid_short_link(item.get("affiliateUrl")):
+                    self.links.setdefault(item["id"], item["affiliateUrl"])
+
+    def check_issue(self):
+        if self.storage_error:
+            return self.storage_error
+        try:
+            return None if self.accounts() else "Add a signed-in Flipkart account in Accounts."
+        except AccountSettingsError:
+            return "A Flipkart account setting is invalid. Replace it with a fresh signed-in request."
 
     def configured(self):
-        try:
-            return bool(not self.storage_error and self.accounts())
-        except AccountSettingsError:
-            return False
+        return self.check_issue() is None
 
     async def start(self, *, manual=False):
         async with self.lock:
@@ -141,35 +168,9 @@ class Collection:
         next_index = 0
         stop = asyncio.Event()
         settings = self.settings
-        providers = settings.get("providers", {})
         pincode = settings.get("pincode", os.getenv("CHECK_PINCODE", "110001"))
-        cached = {item["id"]: item for item in self.items}
-        conversion_lock = asyncio.Lock()
-        unavailable_providers = set()
-        provider_errors = 0
 
-        async def affiliate_link(client, candidate, item):
-            nonlocal provider_errors
-            old = cached.get(item["id"], {})
-            if old.get("affiliateRevision") == settings.get("affiliateRevision") and old.get("affiliateUrl"):
-                return old["affiliateUrl"]
-            async with conversion_lock:
-                for provider, token in providers.items():
-                    if provider in unavailable_providers:
-                        continue
-                    try:
-                        link = await convert(client, provider, token, item["url"], candidate["productId"], item["id"])
-                        if link:
-                            return link
-                    except httpx.HTTPStatusError as exc:
-                        if exc.response.status_code in (401, 403, 429):
-                            unavailable_providers.add(provider)
-                    except (httpx.HTTPError, ValueError, AttributeError):
-                        pass
-                provider_errors += 1
-                return None
-
-        async def worker(pool, client):
+        async def worker(pool):
             nonlocal next_index, completed, errors
             while next_index < len(WATCHES) and not stop.is_set():
                 candidate = WATCHES[next_index]
@@ -180,9 +181,6 @@ class Collection:
                     if item:
                         item["image"] = item["image"] or candidate.get("image")
                         item["brand"] = candidate.get("brand")
-                        if providers:
-                            item["affiliateUrl"] = await affiliate_link(client, candidate, item)
-                            item["affiliateRevision"] = settings.get("affiliateRevision")
                         offers.append(item)
                 except AuthenticationRequired:
                     errors += 1
@@ -196,12 +194,11 @@ class Collection:
 
         status = "complete"
         try:
-            async with (AccountPool(self.accounts(), verifier=check, client_factory=httpx.AsyncClient) as pool,
-                        httpx.AsyncClient(timeout=6, trust_env=False, follow_redirects=False) as client):
+            async with AccountPool(self.accounts(), verifier=check, client_factory=httpx.AsyncClient) as pool:
                 async with asyncio.timeout(780):
                     async with asyncio.TaskGroup() as group:
-                        group.create_task(worker(pool, client))
-                        group.create_task(worker(pool, client))
+                        group.create_task(worker(pool))
+                        group.create_task(worker(pool))
             if stop.is_set() or errors:
                 status = "partial"
         except asyncio.CancelledError:
@@ -213,7 +210,7 @@ class Collection:
             status = "failed"
         finally:
             self.report = {"status": status, "checked": completed, "errors": errors,
-                           "eligible": len(offers), "affiliateErrors": provider_errors,
+                           "eligible": len(offers),
                            "seconds": round(time.monotonic() - started, 1)}
         # Publish one complete snapshot. Failed or unchecked offers disappear from the collection.
         self.items = sorted(offers, key=lambda item: (-item["pct"], item["price"], item["id"]))
@@ -225,10 +222,70 @@ class Collection:
             except StorageError:
                 logger.warning("Could not persist watch snapshot")
         logger.info("Watch refresh %s", json.dumps(self.report))
+        if completed and self.settings.get("providers") and self.store.available:
+            self.start_links()
+
+    def current_links(self):
+        if self.settings.get("providers") and self.link_revision == self.settings.get("affiliateRevision"):
+            return self.links
+        return {}
+
+    def start_links(self):
+        if self.link_task and not self.link_task.done():
+            return "running"
+        revision = self.settings.get("affiliateRevision")
+        if self.link_revision != revision:
+            self.links, self.link_report, self.link_revision = {}, {}, revision
+        candidates = [row for candidate in WATCHES if (row := catalog_row(candidate)) and row["id"] not in self.links]
+        if not candidates:
+            return "already_converted"
+        self.link_task = asyncio.create_task(self.convert_links(candidates, revision, self.settings["providers"]))
+        return "started"
+
+    async def convert_links(self, candidates, revision, providers):
+        self.link_report = {"status": "running", "failed": 0, "unavailable": []}
+        unavailable = self.link_report["unavailable"]
+        next_request = time.monotonic()
+        try:
+            async with (asyncio.timeout(800),
+                        httpx.AsyncClient(timeout=6, trust_env=False, follow_redirects=False) as client):
+                for row in candidates:
+                    if revision != self.settings.get("affiliateRevision") or not self.settings.get("providers"):
+                        self.link_report["status"] = "settings_changed"
+                        return
+                    if len(unavailable) == len(providers):
+                        break
+                    for provider, token in providers.items():
+                        if provider in unavailable:
+                            continue
+                        await asyncio.sleep(max(0, next_request - time.monotonic()))
+                        next_request = time.monotonic() + 1.05
+                        try:
+                            link = await convert(client, provider, token, row["url"], row["productId"], row["id"])
+                            if link:
+                                self.links[row["id"]] = link
+                                break
+                        except httpx.HTTPStatusError as exc:
+                            if exc.response.status_code in (401, 403, 429):
+                                unavailable.append(provider)
+                        except (httpx.HTTPError, ValueError, AttributeError):
+                            pass
+                    else:
+                        self.link_report["failed"] += 1
+            self.link_report["status"] = "partial" if unavailable or self.link_report["failed"] else "complete"
+        except TimeoutError:
+            self.link_report["status"] = "partial"
+        if revision == self.settings.get("affiliateRevision"):
+            try:
+                await self.store.exchange("links", {"revision": revision, "links": self.links, "report": self.link_report})
+            except StorageError as exc:
+                self.link_report["status"] = "storage_error"
+                self.link_report["issue"] = str(exc)
 
     def public(self):
         now = datetime.now(timezone.utc)
         offers = {item.get("id"): item for item in self.items}
+        links = self.current_links()
         items = []
         for candidate in WATCHES:
             row = catalog_row(candidate)
@@ -239,11 +296,8 @@ class Collection:
             if values:
                 row.update(values)
                 row["image"] = catalog_image(offer.get("image")) or row["image"]
-                if offer.get("affiliateRevision") == self.settings.get("affiliateRevision") and self.settings.get("providers"):
-                    row["url"] = offer.get("affiliateUrl")
-                    row["affiliate"] = bool(row["url"])
-            if self.settings.get("providers") and not row.get("affiliate"):
-                row["url"] = None
+            row["url"] = links.get(row["id"])
+            row["affiliate"] = bool(row["url"])
             items.append(row)
         status = "ready" if self.configured() else "not_configured"
         if self.task and not self.task.done():
@@ -259,12 +313,11 @@ collection = Collection()
 async def lifespan(app):
     await collection.restore()
     yield
-    if collection.task and not collection.task.done():
-        collection.task.cancel()
-        try:
-            await collection.task
-        except asyncio.CancelledError:
-            pass
+    tasks = [task for task in (collection.task, collection.link_task) if task and not task.done()]
+    for task in tasks:
+        task.cancel()
+    if tasks:
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)

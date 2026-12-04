@@ -22,7 +22,7 @@ dl, .schedule, .providers { display: grid; grid-template-columns: repeat(3, minm
 .schedule, .providers { margin-top: 14px; }
 dd { font-weight: 650; margin: 3px 0 0; overflow-wrap: anywhere; }
 label { display: block; font-size: .9rem; font-weight: 600; }
-input:not([type=checkbox]), textarea {
+input:not([type=checkbox]), textarea, select {
   font: inherit;
   display: block;
   margin-top: 4px;
@@ -41,6 +41,11 @@ button:disabled { opacity: .55; cursor: default; }
 .secondary { background: white; border-color: #aeb9cc; color: #24334e; }
 :focus-visible { outline: 3px solid #5a7bea; outline-offset: 2px; }
 .save { text-align: right; }
+.tabs { display: flex; gap: 6px; border-bottom: 1px solid #dae0ea; }
+.tabs button { background: transparent; color: #46536d; border-radius: 8px 8px 0 0; border-bottom: 3px solid transparent; }
+.tabs [aria-selected=true] { color: #2747a0; border-bottom-color: currentColor; background: white; }
+.primary-provider { max-width: 260px; margin: 16px 0; }
+.providers > div { min-width: 0; border: 1px solid #dfe4ed; border-radius: 8px; padding: 12px; }
 @media (max-width: 600px) {
   section { padding: 13px; }
   dl, .schedule, .providers { grid-template-columns: repeat(2, minmax(0, 1fr)); }

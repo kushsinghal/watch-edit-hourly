@@ -10,7 +10,9 @@ Install `requirements.txt`, configure `.env.example` values in the process envir
 
 ### Control room
 
-Open `/admin` and sign in with `WATCH_ADMIN_USER` (default `admin`) and `WATCH_ADMIN_PASSWORD`.
+Open `/admin` and sign in with `WATCH_ADMIN_ID` (default `admin`) and `WATCH_ADMIN_PASSWORD`.
+Existing `WATCH_ADMIN_USER` settings work when `WATCH_ADMIN_ID` is blank.
+The storefront displays the Control Room link after an admin signs in successfully.
 Use a dedicated password for this site. Create a Redis database in the
 [Upstash console](https://console.upstash.com/). In the database's REST API
 panel, copy its HTTPS URL and its write-capable token into `WATCH_REDIS_URL`
@@ -20,15 +22,17 @@ and `WATCH_REDIS_TOKEN` in Render. Click **Generate** beside
 Keep the encryption key when changing the admin password. For local testing,
 `WATCH_LOCAL_STATE_DIR` can replace the Redis settings.
 
-The control room lists saved account labels and configured providers. Add new
+Use Accounts to see saved account labels and schedule watch checks. Add new
 Flipkart cookies and full Copy as cURL requests in the control room. Existing
 environment accounts migrate to encrypted storage on the first settings save.
 Cookies,
 proxies and affiliate tokens are write-only. You can add, replace or remove
 accounts, select a PIN and an interval of 1 to 24 hours, pause scheduled runs,
 or start a manual check. The external trigger runs hourly and starts a check
-when due. With a converter enabled, the storefront links only to verified
-affiliate destinations.
+when due. Use Affiliate Setup to add your Sankmo, ExtraPe, and EarnKaro credentials,
+choose a primary provider, and convert catalog links. Enabled networks act as
+fallbacks. The storefront only uses verified affiliate links. Conversion runs
+separately from price and reward checks.
 
 Use the free web service in `render.yaml`. Keep one worker because the catalog and hourly lock live in that process. Page visits read the saved snapshot. The service accepts checks only through `POST /api/refresh` with `Authorization: Bearer <REFRESH_SECRET>`.
 
@@ -63,7 +67,7 @@ When persistent storage is configured, the service restores its last saved offer
 
 ## Links and verification
 
-Product IDs, exact listing IDs, names and photos were imported from the public reference collection on December 5, 2026. Imported candidates contain no current price or reward claims. Fresh signed-in checks calculate the displayed reward. Product links go directly to the exact Flipkart listing until you configure an affiliate converter in the Control Room.
+Product IDs, exact listing IDs, names and photos were imported from the public reference collection on December 5, 2026. Imported candidates contain no current price or reward claims. Fresh signed-in checks calculate the displayed reward. Affiliate links must resolve to the exact Flipkart listing.
 
 Offers can change between hourly checks and depend on account and delivery location. The checker uses `CHECK_PINCODE`, default `110001`. A qualifying check at that PIN is not a delivery guarantee for every buyer.
 

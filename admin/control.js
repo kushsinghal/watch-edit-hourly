@@ -6,7 +6,29 @@ const stats = document.querySelector('#stats');
 const save = document.querySelector('#save');
 const run = document.querySelector('#run');
 const form = document.querySelector('#settings');
+const tabs = [...document.querySelectorAll('[role=tab]')];
+const primary = document.querySelector('#primary-provider');
+const convert = document.querySelector('#convert');
+const checkIssue = document.querySelector('#check-issue');
+const affiliateStatus = document.querySelector('#affiliate-status');
 let revision;
+
+function selectTab(tab, focus = false) {
+  for (const item of tabs) {
+    item.setAttribute('aria-selected', String(item === tab));
+    item.tabIndex = item === tab ? 0 : -1;
+    document.getElementById(item.getAttribute('aria-controls')).hidden = item !== tab;
+  }
+  if (focus) tab.focus();
+}
+for (const tab of tabs) {
+  tab.addEventListener('click', () => selectTab(tab));
+  tab.addEventListener('keydown', (event) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    selectTab(event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs.at(-1) : tabs.find(item => item !== tab), true);
+  });
+}
 
 async function request(path, options) {
   const response = await fetch('/api/admin/' + path, {
@@ -48,11 +70,21 @@ function providerRow(name, existing) {
     tokenLabel.hidden = !toggle.checked;
     token.required = toggle.checked && !existing;
   };
-  toggle.addEventListener('change', update);
+  toggle.addEventListener('change', () => {
+    update();
+    updatePrimary(primary.value);
+  });
   update();
   block.append(checkLabel, tokenLabel);
   block.provider = name;
   providers.append(block);
+}
+
+function updatePrimary(preferred) {
+  const enabled = [...providers.children].filter(row => row.querySelector('input').checked).map(row => row.provider);
+  primary.replaceChildren(...(enabled.length ? enabled.map(name => new Option(name, name)) : [new Option('Enable a converter', '')]));
+  primary.disabled = enabled.length === 0;
+  if (enabled.includes(preferred)) primary.value = preferred;
 }
 
 function showStatus(settings) {
@@ -62,7 +94,7 @@ function showStatus(settings) {
   stats.replaceChildren();
   for (const [label, value] of Object.entries({
     Status: state, Checked: (check.checked ?? 0) + ' / ' + settings.total, 'Eligible offers': check.eligible ?? 0,
-    'Check errors': check.errors ?? 0, 'Link errors': check.affiliateErrors ?? 0, 'Last checked': timestamp(settings.lastCheckedAt),
+    'Check errors': check.errors ?? 0, 'Last checked': timestamp(settings.lastCheckedAt),
   })) {
     const term = document.createElement('dt');
     const details = document.createElement('dd');
@@ -73,6 +105,14 @@ function showStatus(settings) {
     stats.append(group);
   }
   run.disabled = !settings.configured || settings.running;
+  checkIssue.hidden = !settings.checkIssue;
+  checkIssue.textContent = settings.checkIssue || '';
+  const links = settings.affiliate;
+  const linkCount = links.converted + ' of ' + settings.total + ' links verified';
+  const blocked = links.unavailable?.length ? '. Unavailable this run: ' + links.unavailable.join(', ') : '';
+  affiliateStatus.textContent = !settings.providers.length ? 'Save a network to begin conversion.' :
+    (settings.affiliateRunning ? 'Converting · ' : '') + linkCount + blocked + (links.issue ? '. ' + links.issue : '');
+  convert.disabled = !settings.storageReady || !settings.providers.length || settings.affiliateRunning || links.converted === settings.total;
 }
 
 function populate(settings) {
@@ -85,8 +125,9 @@ function populate(settings) {
   document.querySelector('#migration').hidden = !settings.environmentAccounts || settings.accounts.length === 0;
   providers.replaceChildren();
   ['Sankmo', 'ExtraPe', 'EarnKaro'].forEach(name => providerRow(name, settings.providers.includes(name)));
+  updatePrimary(settings.primaryProvider);
   save.disabled = !settings.storageReady;
-  notice.textContent = settings.storageReady ? '' : 'Connect persistent storage in Render to save settings.';
+  notice.textContent = settings.storageReady ? '' : settings.checkIssue || 'Connect persistent storage in Render to save settings.';
   showStatus(settings);
 }
 
@@ -98,10 +139,17 @@ document.querySelector('#add').addEventListener('click', () => {
 
 form.addEventListener('submit', async event => {
   event.preventDefault();
+  const invalid = form.querySelector('input:invalid,textarea:invalid,select:invalid');
+  if (invalid) {
+    const tab = tabs.find(item => item.getAttribute('aria-controls') === invalid.closest('[role=tabpanel]')?.id);
+    if (tab) selectTab(tab);
+    invalid.reportValidity();
+    return;
+  }
   save.disabled = true;
   const body = {
     revision, intervalHours: Number(document.querySelector('#interval').value), pincode: document.querySelector('#pin').value.trim(),
-    paused: document.querySelector('#pause').checked,
+    paused: document.querySelector('#pause').checked, primaryProvider: primary.value || null,
     accounts: [...accounts.children].map(row => ({
       index: row.index, label: row.querySelector('.label').value, cookie: row.querySelector('.cookie').value,
       proxy: row.querySelector('.proxy').value, clearProxy: row.querySelector('.clear-proxy').checked,
@@ -115,6 +163,18 @@ form.addEventListener('submit', async event => {
   } catch (error) {
     notice.textContent = error.message;
     save.disabled = false;
+  }
+});
+
+convert.addEventListener('click', async () => {
+  convert.disabled = true;
+  try {
+    const result = await request('affiliate', {method: 'POST'});
+    notice.textContent = result.status === 'already_converted' ? 'All catalog links are verified.' : 'Catalog conversion started.';
+    showStatus(await request('settings'));
+  } catch (error) {
+    notice.textContent = error.message;
+    convert.disabled = false;
   }
 });
 
