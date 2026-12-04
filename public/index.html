@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#173a32">
+  <meta name="description" content="Discover Flipkart watches with SuperCoin offers. Browse by brand, price and reward, with an hourly collection refresh.">
+  <title>The Watch Edit · SuperCoin watch offers</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/catalog.css">
+  <script src="/catalog.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#collection">Skip to the watches</a>
+  <header class="site-header">
+    <div class="frame masthead">
+      <a class="wordmark" href="/" aria-label="The Watch Edit home"><span class="clock-mark" aria-hidden="true"></span>The Watch Edit</a>
+      <span class="header-note">Flipkart · SuperCoin collection</span>
+    </div>
+  </header>
+  <main class="frame">
+    <section class="introduction" aria-labelledby="page-title">
+      <div class="intro-copy">
+        <h1 id="page-title">A good watch.<br><em>A better reward.</em></h1>
+        <p>Explore watches with 45% or more back in SuperCoins.</p>
+      </div>
+      <div class="collection-note"><span class="note-heading">The latest collection</span><p>Refreshed hourly.<br>Find your brand. Pick your reward.</p></div>
+    </section>
+
+    <section id="collection" class="collection" aria-label="Watch collection">
+      <form class="filters" role="search">
+        <label class="search-field"><span>Find your watch</span><input id="search" type="search" placeholder="Search brand or model" autocomplete="off"></label>
+        <label><span>SuperCoin reward</span><select id="reward"><option value="">All rewards · 45% and up</option><option value="50">50% · 45–60% back</option><option value="90">90% · above 80% back</option></select></label>
+        <label><span>Brand</span><select id="brand"><option value="">All brands</option></select></label>
+        <label><span>Sort by</span><select id="sort"><option value="reward">Highest reward</option><option value="price">Lowest price</option><option value="latest">Latest checked</option></select></label>
+      </form>
+      <div class="collection-meta"><p id="result-count" aria-live="polite">Loading the collection</p><p id="updated-at">Checked hourly</p></div>
+      <div id="message" class="message" role="status"><p>Finding the latest watches…</p></div>
+      <div id="products" class="products"></div>
+      <noscript><p class="message">Enable JavaScript to browse the watch collection.</p></noscript>
+    </section>
+  </main>
+  <footer class="frame footer"><a class="footer-brand" href="/">The Watch Edit</a><div><p>Offers can vary by account and delivery location. Confirm your SuperCoins at checkout.</p><p>We may earn a commission from product links.</p></div></footer>
+
+  <template id="product-template">
+    <article class="product">
+      <div class="product-image"><img loading="lazy" decoding="async" width="400" height="400" alt=""><span class="reward-badge"></span></div>
+      <div class="product-info"><p class="product-brand"></p><h2></h2><div class="prices"><strong class="price"></strong><del class="mrp" hidden></del></div><p class="coins"></p><p class="seller"></p><a class="product-link" target="_blank" rel="sponsored noopener noreferrer">View on Flipkart</a></div>
+    </article>
+  </template>
+</body>
+</html>
