@@ -15,7 +15,7 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
         self.collection = server.Collection()
         self.patch_collection = patch.object(server, "collection", self.collection)
         self.patch_collection.start()
-        self.patch_env = patch.dict(os.environ, {"FK_COOKIE": "dedicated-test-cookie", "REFRESH_SECRET": "test-refresh-secret"})
+        self.patch_env = patch.dict(os.environ, {"FK_COOKIE": "session=dedicated-test-cookie", "REFRESH_SECRET": "test-refresh-secret"})
         self.patch_env.start()
         self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url="http://test")
 

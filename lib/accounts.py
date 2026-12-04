@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import re
 import time
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
@@ -11,6 +12,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from lib.flipkart import AuthenticationRequired, CheckUnavailable, check
+from lib.cookie_input import CookieInputError, cookie_from_input
 
 
 class AccountSettingsError(ValueError):
@@ -25,7 +27,7 @@ class Account:
 
 
 def load_accounts(environ=None):
-    """Read FK_ACCOUNTS, with the existing single-account settings as fallback."""
+    """Read JSON, numbered account settings, or the legacy single account."""
     environ = os.environ if environ is None else environ
     raw = environ.get("FK_ACCOUNTS", "").strip()
     if raw:
@@ -36,17 +38,27 @@ def load_accounts(environ=None):
         if not isinstance(records, list):
             raise AccountSettingsError("FK_ACCOUNTS must be a JSON array of account objects")
     else:
-        cookie = environ.get("FK_COOKIE", "").strip()
-        records = [{"cookie": cookie, "proxy": environ.get("FK_PROXY")}] if cookie else []
+        numbered = sorted(
+            (int(match.group(1)), key) for key in environ
+            if (match := re.fullmatch(r"FK_COOKIE_([0-9]+)", key)) and environ[key].strip()
+        )
+        records = [
+            {"label": f"Account {number}", "cookie": environ[key],
+             "proxy": environ.get("FK_PROXY_" + key.removeprefix("FK_COOKIE_")) or environ.get("FK_PROXY")}
+            for number, key in numbered
+        ]
+        if not records:
+            cookie = environ.get("FK_COOKIE", "")
+            records = [{"cookie": cookie, "proxy": environ.get("FK_PROXY")}] if cookie.strip() else []
 
     accounts, seen = [], set()
     for index, record in enumerate(records, start=1):
         if not isinstance(record, dict):
             raise AccountSettingsError("Each account must contain a cookie and an optional label or proxy")
-        cookie = record.get("cookie")
-        if not isinstance(cookie, str) or not cookie.strip() or "\r" in cookie or "\n" in cookie:
-            raise AccountSettingsError("Each account needs a nonempty cookie on a single line")
-        cookie = cookie.strip()
+        try:
+            cookie = cookie_from_input(record.get("cookie"))
+        except CookieInputError as exc:
+            raise AccountSettingsError(str(exc)) from None
         label = record.get("label", f"Account {index}")
         if not isinstance(label, str) or not label.strip() or "\r" in label or "\n" in label:
             raise AccountSettingsError("Account labels must be nonempty text on a single line")
@@ -122,7 +134,7 @@ class AccountPool:
 
     async def check(self, candidate, pincode):
         attempts = 0
-        while attempts < 2:
+        while attempts < len(self.entries):
             entry = self._choose()
             async with entry.lock:
                 if entry.disabled:
