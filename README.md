@@ -18,7 +18,10 @@ Put these values in Render's private environment settings. Save and redeploy.
 Keep the encryption key when changing the admin password. For local testing,
 `WATCH_LOCAL_STATE_DIR` can replace the Redis settings.
 
-The control room lists saved account labels and configured providers. Cookies,
+The control room lists saved account labels and configured providers. Add new
+Flipkart cookies and full Copy as cURL requests in the control room. Existing
+environment accounts migrate to encrypted storage on the first settings save.
+Cookies,
 proxies and affiliate tokens are write-only. You can add, replace or remove
 accounts, select a PIN and an interval of 1 to 24 hours, pause scheduled runs,
 or start a manual check. The external trigger runs hourly and starts a check
@@ -27,7 +30,7 @@ affiliate destinations.
 
 Use the free web service in `render.yaml`. Keep one worker because the catalog and hourly lock live in that process. Page visits read the saved snapshot. The service accepts checks only through `POST /api/refresh` with `Authorization: Bearer <REFRESH_SECRET>`.
 
-Add dedicated Flipkart sessions through Render's secret environment settings. Open the `watch-edit-hourly` service, choose **Environment**, click **Add variable**, and create one row per account.
+Older deployments can still read existing dedicated Flipkart sessions from Render's environment settings.
 
 | Key | Value |
 | --- | --- |

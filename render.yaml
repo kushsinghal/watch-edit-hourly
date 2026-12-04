@@ -12,7 +12,13 @@ services:
         value: 3.12.8
       - key: REFRESH_SECRET
         generateValue: true
-      - key: FK_COOKIE
+      - key: WATCH_ADMIN_PASSWORD
+        sync: false
+      - key: WATCH_SETTINGS_KEY
+        sync: false
+      - key: WATCH_REDIS_URL
+        sync: false
+      - key: WATCH_REDIS_TOKEN
         sync: false
       - key: CHECK_PINCODE
         value: "110001"

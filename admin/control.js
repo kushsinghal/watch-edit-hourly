@@ -82,6 +82,7 @@ function populate(settings) {
   document.querySelector('#pause').checked = settings.paused;
   accounts.replaceChildren();
   settings.accounts.forEach(accountRow);
+  document.querySelector('#migration').hidden = !settings.environmentAccounts || settings.accounts.length === 0;
   providers.replaceChildren();
   ['Sankmo', 'ExtraPe', 'EarnKaro'].forEach(name => providerRow(name, settings.providers.includes(name)));
   save.disabled = !settings.storageReady;
