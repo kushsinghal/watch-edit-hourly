@@ -1,0 +1,47 @@
+:root {
+  color-scheme: light;
+  font: 16px/1.5 system-ui, sans-serif;
+  background: #f5f6fa;
+  color: #20283a;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+[hidden] { display: none !important; }
+.frame { width: min(960px, calc(100% - 36px)); margin: auto; }
+header { background: #131b2c; color: white; }
+header .frame { display: flex; justify-content: space-between; align-items: center; min-height: 60px; }
+header a { color: inherit; }
+main { padding: 22px 0 38px; }
+h1 { font-size: clamp(2rem, 5vw, 2.8rem); margin: 10px 0; }
+h2 { font-size: 1.16rem; margin: 0; }
+section { background: white; border: 1px solid #dae0ea; border-radius: 12px; padding: 20px; margin: 18px 0; }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.help, dt { color: #556071; font-size: .9rem; }
+#notice { min-height: 1.5em; margin: 6px 0; }
+dl, .schedule, .providers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.schedule, .providers { margin-top: 14px; }
+dd { font-weight: 650; margin: 3px 0 0; overflow-wrap: anywhere; }
+label { display: block; font-size: .9rem; font-weight: 600; }
+input:not([type=checkbox]), textarea {
+  font: inherit;
+  display: block;
+  margin-top: 4px;
+  background: #fafbfc;
+  border: 1px solid #9eaac0;
+  border-radius: 6px;
+  width: 100%;
+  padding: 9px;
+}
+textarea { resize: vertical; }
+.checkbox { display: flex; gap: 8px; align-items: center; }
+.account { border: 1px solid #dfe4ed; border-radius: 8px; margin: 10px 0; padding: 14px; min-width: 0; }
+.account > label { margin-top: 10px; }
+button { background: #2747a0; border: 1px solid transparent; border-radius: 6px; color: white; cursor: pointer; font: inherit; font-weight: 650; padding: 9px 13px; }
+button:disabled { opacity: .55; cursor: default; }
+.secondary { background: white; border-color: #aeb9cc; color: #24334e; }
+:focus-visible { outline: 3px solid #5a7bea; outline-offset: 2px; }
+.save { text-align: right; }
+@media (max-width: 600px) {
+  section { padding: 13px; }
+  dl, .schedule, .providers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

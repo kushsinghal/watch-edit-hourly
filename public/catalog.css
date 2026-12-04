@@ -452,6 +452,13 @@ input:focus-visible,select:focus-visible,a:focus-visible,button:focus-visible {
   position:absolute;
   inset:0
 }
+.pending-link {
+  color: var(--muted);
+  border-bottom: 0;
+}
+.pending-link::after {
+  content: none;
+}
 
 .load-more {
   text-align:center;

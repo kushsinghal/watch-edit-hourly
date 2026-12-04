@@ -15,6 +15,7 @@ const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'IN
 const numbers = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
 const knownBrands = ['Tommy Hilfiger', 'Kenneth Cole', 'French Connection', 'Daniel Klein', 'Michael Kors', 'Peter England', 'Louis Philippe', 'Anne Klein', 'Van Heusen', 'Allen Solly', 'Emporio Armani', 'Hugo Boss', 'Titan', 'Fastrack', 'Sonata', 'Casio', 'Fossil', 'Skechers', 'Timex', 'Slazenger', 'MVMT', 'Nautica', 'Maserati', 'Zoop'];
 const featuredBrands = ['Titan', 'Casio', 'Fossil', 'Tommy Hilfiger', 'Anne Klein', 'Kenneth Cole', 'Timex', 'Sonata', 'Skechers', 'Daniel Klein'];
+const affiliateHosts = ['fkrt.site', 'fkrt.co', 'extp.in', 'fktr.in', 'ekaro.in'];
 let items = [];
 let state = 'loading';
 let checkedAt = null;
@@ -22,11 +23,12 @@ let refreshing = false;
 let signature = '';
 let visibleLimit = 24;
 
-function safeUrl(value, image = false) {
+function safeUrl(value, image = false, affiliate = false) {
   try {
     const url = new URL(value);
     if (url.protocol !== 'https:' || url.username || url.password) return null;
-    if (image ? !url.hostname.endsWith('.flixcart.com') : !['www.flipkart.com', 'flipkart.com'].includes(url.hostname)) return null;
+    const allowed = affiliate ? affiliateHosts : ['www.flipkart.com', 'flipkart.com'];
+    if (image ? !url.hostname.endsWith('.flixcart.com') : !allowed.includes(url.hostname)) return null;
     return url.href;
   } catch {
     return null;
@@ -36,8 +38,7 @@ function safeUrl(value, image = false) {
 function normalize(item) {
   if (!item || typeof item.title !== 'string' || typeof item.id !== 'string') return null;
   if (!/^LSTWAT[A-Z0-9]+$/.test(item.id) && !/^WAT[A-Z0-9]{13}$/.test(item.id)) return null;
-  const url = safeUrl(item.url);
-  if (!url) return null;
+  const url = safeUrl(item.url, false, item.affiliate === true);
   const title = item.title.trim();
   const brand = knownBrands.find(name => title.toLowerCase().includes(name.toLowerCase())) || item.brand || title.split(/\s+/)[0];
   const verified = item.offerStatus === 'verified' && [item.price, item.coins, item.pct].every(value => typeof value === 'number' && Number.isFinite(value) && value > 0) && item.pct >= 45;
@@ -98,9 +99,13 @@ function card(item) {
     element.querySelector('.coins').textContent = numbers.format(item.coins) + ' SuperCoins';
   }
   const link = element.querySelector('.product-link');
-  link.href = item.url;
+  if (item.url) link.href = item.url;
+  else {
+    link.removeAttribute('href');
+    link.classList.add('pending-link');
+  }
   link.dataset.id = item.id;
-  link.textContent = item.verified ? 'View offer on Flipkart' : 'View price on Flipkart';
+  link.textContent = !item.url ? 'Link pending verification' : item.verified ? 'View offer on Flipkart' : 'View price on Flipkart';
   link.setAttribute('aria-label', 'View ' + item.title + ' on Flipkart');
   return element;
 }

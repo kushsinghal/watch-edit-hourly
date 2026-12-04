@@ -19,7 +19,10 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from lib.accounts import AccountPool, AccountSettingsError, load_accounts
+from lib.admin import install_admin
+from lib.affiliate import convert
 from lib.flipkart import AuthenticationRequired, CheckUnavailable, check
+from lib.settings import Store, StorageError
 
 ROOT = Path(__file__).resolve().parent
 WATCHES = json.loads((ROOT / "data/watches.json").read_text(encoding="utf-8-sig"))
@@ -86,20 +89,48 @@ class Collection:
         self.task = None
         self.lock = asyncio.Lock()
         self.report = {}
+        self.progress = {}
+        self.settings = {}
+        self.store = Store()
+        self.storage_error = False
+
+    def accounts(self):
+        if "accounts" in self.settings:
+            return load_accounts({"FK_ACCOUNTS": json.dumps(self.settings["accounts"])})
+        return load_accounts()
+
+    def interval(self):
+        return self.settings.get("intervalHours", 1) * 3600
+
+    async def restore(self):
+        if not self.store.available:
+            return
+        try:
+            self.settings = await self.store.exchange("settings") or {}
+            snapshot = await self.store.exchange("snapshot") or {}
+            self.items = snapshot.get("items", [])
+            self.report = snapshot.get("report", {})
+            self.last_started = snapshot.get("lastStarted")
+            self.updated_at = snapshot.get("updatedAt")
+        except StorageError:
+            self.storage_error = True
 
     def configured(self):
         try:
-            return bool(load_accounts() and os.getenv("REFRESH_SECRET", "").strip())
+            return bool(not self.storage_error and self.accounts())
         except AccountSettingsError:
             return False
 
-    async def start(self):
+    async def start(self, *, manual=False):
         async with self.lock:
             if self.task and not self.task.done():
                 return "running"
-            if self.last_started is not None and time.monotonic() - self.last_started < 3600:
-                return "already_checked_this_hour"
-            self.last_started = time.monotonic()
+            if not manual and self.settings.get("paused"):
+                return "paused"
+            if not manual and self.last_started is not None and time.time() - self.last_started < self.interval() - 60:
+                return "already_checked_this_hour" if self.interval() == 3600 else "waiting_for_schedule"
+            self.last_started = time.time()
+            self.progress = {"checked": 0, "errors": 0, "eligible": 0}
             self.task = asyncio.create_task(self.scan())
             return "started"
 
@@ -109,18 +140,49 @@ class Collection:
         completed = 0
         next_index = 0
         stop = asyncio.Event()
+        settings = self.settings
+        providers = settings.get("providers", {})
+        pincode = settings.get("pincode", os.getenv("CHECK_PINCODE", "110001"))
+        cached = {item["id"]: item for item in self.items}
+        conversion_lock = asyncio.Lock()
+        unavailable_providers = set()
+        provider_errors = 0
 
-        async def worker(pool):
+        async def affiliate_link(client, candidate, item):
+            nonlocal provider_errors
+            old = cached.get(item["id"], {})
+            if old.get("affiliateRevision") == settings.get("affiliateRevision") and old.get("affiliateUrl"):
+                return old["affiliateUrl"]
+            async with conversion_lock:
+                for provider, token in providers.items():
+                    if provider in unavailable_providers:
+                        continue
+                    try:
+                        link = await convert(client, provider, token, item["url"], candidate["productId"], item["id"])
+                        if link:
+                            return link
+                    except httpx.HTTPStatusError as exc:
+                        if exc.response.status_code in (401, 403, 429):
+                            unavailable_providers.add(provider)
+                    except (httpx.HTTPError, ValueError, AttributeError):
+                        pass
+                provider_errors += 1
+                return None
+
+        async def worker(pool, client):
             nonlocal next_index, completed, errors
             while next_index < len(WATCHES) and not stop.is_set():
                 candidate = WATCHES[next_index]
                 next_index += 1
                 try:
-                    item = await pool.check(candidate, os.getenv("CHECK_PINCODE", "110001"))
+                    item = await pool.check(candidate, pincode)
                     completed += 1
                     if item:
                         item["image"] = item["image"] or candidate.get("image")
                         item["brand"] = candidate.get("brand")
+                        if providers:
+                            item["affiliateUrl"] = await affiliate_link(client, candidate, item)
+                            item["affiliateRevision"] = settings.get("affiliateRevision")
                         offers.append(item)
                 except AuthenticationRequired:
                     errors += 1
@@ -130,14 +192,16 @@ class Collection:
                     # Rejections should end the pass before further load accumulates.
                     if errors >= 5:
                         stop.set()
+                self.progress = {"checked": completed, "errors": errors, "eligible": len(offers)}
 
         status = "complete"
         try:
-            async with AccountPool(load_accounts(), verifier=check, client_factory=httpx.AsyncClient) as pool:
+            async with (AccountPool(self.accounts(), verifier=check, client_factory=httpx.AsyncClient) as pool,
+                        httpx.AsyncClient(timeout=6, trust_env=False, follow_redirects=False) as client):
                 async with asyncio.timeout(780):
                     async with asyncio.TaskGroup() as group:
-                        group.create_task(worker(pool))
-                        group.create_task(worker(pool))
+                        group.create_task(worker(pool, client))
+                        group.create_task(worker(pool, client))
             if stop.is_set() or errors:
                 status = "partial"
         except asyncio.CancelledError:
@@ -149,10 +213,17 @@ class Collection:
             status = "failed"
         finally:
             self.report = {"status": status, "checked": completed, "errors": errors,
-                           "eligible": len(offers), "seconds": round(time.monotonic() - started, 1)}
+                           "eligible": len(offers), "affiliateErrors": provider_errors,
+                           "seconds": round(time.monotonic() - started, 1)}
         # Publish one complete snapshot. Failed or unchecked offers disappear from the collection.
         self.items = sorted(offers, key=lambda item: (-item["pct"], item["price"], item["id"]))
         self.updated_at = datetime.now(timezone.utc).isoformat() if completed else None
+        if self.store.available:
+            try:
+                await self.store.exchange("snapshot", {"items": self.items, "report": self.report,
+                                          "lastStarted": self.last_started, "updatedAt": self.updated_at})
+            except StorageError:
+                logger.warning("Could not persist watch snapshot")
         logger.info("Watch refresh %s", json.dumps(self.report))
 
     def public(self):
@@ -168,6 +239,11 @@ class Collection:
             if values:
                 row.update(values)
                 row["image"] = catalog_image(offer.get("image")) or row["image"]
+                if offer.get("affiliateRevision") == self.settings.get("affiliateRevision") and self.settings.get("providers"):
+                    row["url"] = offer.get("affiliateUrl")
+                    row["affiliate"] = bool(row["url"])
+            if self.settings.get("providers") and not row.get("affiliate"):
+                row["url"] = None
             items.append(row)
         status = "ready" if self.configured() else "not_configured"
         if self.task and not self.task.done():
@@ -181,6 +257,7 @@ collection = Collection()
 
 @asynccontextmanager
 async def lifespan(app):
+    await collection.restore()
     yield
     if collection.task and not collection.task.done():
         collection.task.cancel()
@@ -239,4 +316,5 @@ async def refresh_status(request: Request):
     return {"running": bool(collection.task and not collection.task.done()), "lastRun": collection.report}
 
 
+install_admin(app, lambda: collection, ROOT / "admin", len(WATCHES))
 app.mount("/", StaticFiles(directory=ROOT / "public", html=True), name="storefront")

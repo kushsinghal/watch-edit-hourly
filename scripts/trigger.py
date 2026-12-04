@@ -37,6 +37,8 @@ for attempt in range(4):
         time.sleep(15)
 
 print("Hourly refresh:", result["status"])
+if result["status"] in ("paused", "waiting_for_schedule", "already_checked_this_hour"):
+    raise SystemExit(0)
 deadline = time.monotonic() + 840
 while time.monotonic() < deadline:
     time.sleep(20)

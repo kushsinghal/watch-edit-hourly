@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Control Room · The Watch Edit</title>
+  <link rel="stylesheet" href="/admin/control.css">
+  <script src="/admin/control.js" defer></script>
+</head>
+<body>
+  <header><div class="frame"><strong>The Watch Edit</strong><a href="/">View storefront</a></div></header>
+  <main class="frame">
+    <h1>Control Room</h1>
+    <p id="notice" role="status">Loading private settings…</p>
+    <section aria-labelledby="run-title">
+      <div class="section-head"><h2 id="run-title">Watch checks</h2><button id="run" type="button" disabled>Check now</button></div>
+      <dl id="stats"></dl>
+    </section>
+    <form id="settings">
+      <section aria-labelledby="schedule-title">
+        <h2 id="schedule-title">Schedule</h2>
+        <div class="schedule">
+          <label>Hours between checks <input id="interval" type="number" min="1" max="24" required></label>
+          <label>Delivery PIN <input id="pin" inputmode="numeric" pattern="[1-9][0-9]{5}" required></label>
+          <label class="checkbox"><input id="pause" type="checkbox"> Pause scheduled checks</label>
+        </div>
+        <p class="help">The hourly trigger starts each due check. Use Check now to run one immediately.</p>
+      </section>
+      <section aria-labelledby="accounts-title">
+        <div class="section-head"><h2 id="accounts-title">Flipkart accounts</h2><button id="add" type="button" class="secondary">Add account</button></div>
+        <p class="help">Paste the full Copy as cURL request or Cookie header. Leave a saved account’s replacement field empty to keep its session.</p>
+        <div id="accounts"></div>
+      </section>
+      <section aria-labelledby="affiliate-title">
+        <h2 id="affiliate-title">Affiliate converters</h2>
+        <p class="help">Enable the providers you use and enter a token. Verified links must resolve to the exact seller listing.</p>
+        <div id="providers" class="providers"></div>
+      </section>
+      <div class="save"><button id="save" disabled>Save settings</button></div>
+    </form>
+  </main>
+  <template id="account-template">
+    <fieldset class="account">
+      <div class="section-head"><label>Account label <input class="label" maxlength="80" required></label><button type="button" class="secondary remove">Remove</button></div>
+      <label>Cookie or Copy as cURL <textarea class="cookie" rows="3" spellcheck="false" autocomplete="off"></textarea></label>
+      <label>Proxy URL <input class="proxy" type="password" autocomplete="off"></label>
+      <label class="checkbox clear" hidden><input type="checkbox" class="clear-proxy"> Remove saved proxy</label>
+    </fieldset>
+  </template>
+</body>
+</html>

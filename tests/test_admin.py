@@ -1,0 +1,59 @@
+import base64
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import httpx
+from cryptography.fernet import Fernet
+
+import app as server
+from lib.affiliate import verify
+
+
+class AdminTests(unittest.IsolatedAsyncioTestCase):
+    async def test_private_settings_survive_restart_and_hide_secrets(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
+            "WATCH_LOCAL_STATE_DIR": directory, "WATCH_SETTINGS_KEY": Fernet.generate_key().decode(),
+            "WATCH_ADMIN_PASSWORD": "fixture-admin-password", "FK_COOKIE": "session=original",
+        }):
+            first = server.Collection()
+            with patch.object(server, "collection", first):
+                async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url="http://test") as client:
+                    self.assertEqual((await client.get("/admin")).status_code, 401)
+                    self.assertEqual((await client.get("/admin/control.js")).status_code, 401)
+                    self.assertEqual((await client.get("/api/admin/settings")).status_code, 401)
+                    auth = {"Authorization": "Basic " + base64.b64encode(b"admin:fixture-admin-password").decode()}
+                    self.assertEqual((await client.get("/admin", headers=auth)).status_code, 200)
+                    content = {"pincode": "400001", "intervalHours": 2, "paused": True, "accounts": [
+                        {"index": 0, "label": "First"},
+                        {"label": "Second", "cookie": "curl 'https://www.flipkart.com/' -b 'session=fixture-second'"},
+                    ], "providers": {"Sankmo": "fixture-provider-token"}}
+                    self.assertEqual((await client.put("/api/admin/settings", headers=auth, json=content)).status_code, 403)
+                    response = await client.put("/api/admin/settings", json=content,
+                                                headers={**auth, "X-Watch-Admin": "control-room"})
+                    self.assertEqual(response.status_code, 200, response.text)
+                    public = await client.get("/api/deals")
+                    for secret in ("fixture-second", "fixture-provider-token", "session=original"):
+                        self.assertNotIn(secret, response.text)
+                        self.assertNotIn(secret, public.text)
+                        self.assertNotIn(secret, (Path(directory) / "settings.enc").read_text())
+                    self.assertEqual(await first.start(), "paused")
+            restored = server.Collection()
+            await restored.restore()
+            self.assertEqual(restored.interval(), 7200)
+            self.assertEqual(restored.settings["pincode"], "400001")
+            self.assertEqual([a.cookie for a in restored.accounts()], ["session=original", "session=fixture-second"])
+
+    async def test_affiliate_redirect_keeps_exact_listing(self):
+        pid, lid = "WAT1234567890123", "LSTWAT1234567890123A"
+        def redirect(request):
+            listing = lid if request.url.path == "/match" else lid + "B"
+            return httpx.Response(302, headers={
+                "Location": "https://www.flipkart.com/product/p/itme?pid=" + pid + "&lid=" + listing + "&affid=example",
+            })
+        async with httpx.AsyncClient(transport=httpx.MockTransport(redirect)) as client:
+            self.assertTrue(await verify(client, "https://fkrt.site/match", pid, lid))
+            self.assertFalse(await verify(client, "https://fkrt.site/other", pid, lid))
+            self.assertFalse(await verify(client, "https://elsewhere.invalid/match", pid, lid))

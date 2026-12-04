@@ -8,6 +8,23 @@ Install `requirements.txt`, configure `.env.example` values in the process envir
 
 ## Hosting
 
+### Control room
+
+Open `/admin` and sign in with `WATCH_ADMIN_USER` (default `admin`) and `WATCH_ADMIN_PASSWORD`.
+Use a dedicated password for this site. To save settings, set `WATCH_REDIS_URL`
+and `WATCH_REDIS_TOKEN` from a dedicated Upstash Redis database and create a
+stable `WATCH_SETTINGS_KEY` with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
+Put these values in Render's private environment settings. Save and redeploy.
+Keep the encryption key when changing the admin password. For local testing,
+`WATCH_LOCAL_STATE_DIR` can replace the Redis settings.
+
+The control room lists saved account labels and configured providers. Cookies,
+proxies and affiliate tokens are write-only. You can add, replace or remove
+accounts, select a PIN and an interval of 1 to 24 hours, pause scheduled runs,
+or start a manual check. The external trigger runs hourly and starts a check
+when due. With a converter enabled, the storefront links only to verified
+affiliate destinations.
+
 Use the free web service in `render.yaml`. Keep one worker because the catalog and hourly lock live in that process. Page visits read the saved snapshot. The service accepts checks only through `POST /api/refresh` with `Authorization: Bearer <REFRESH_SECRET>`.
 
 Add dedicated Flipkart sessions through Render's secret environment settings. Open the `watch-edit-hourly` service, choose **Environment**, click **Add variable**, and create one row per account.
