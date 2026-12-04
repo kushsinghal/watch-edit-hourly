@@ -74,13 +74,72 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_old_cached_offers_expire_without_rechecking(self):
         now = datetime.now(timezone.utc)
+        fresh, stale = server.WATCHES[:2]
         self.collection.items = [
-            {"id": "fresh", "verifiedAt": (now - timedelta(minutes=74)).isoformat()},
-            {"id": "stale", "verifiedAt": (now - timedelta(minutes=76)).isoformat()},
+            {"id": fresh["listingId"], "verifiedAt": (now - timedelta(minutes=74)).isoformat(),
+             "price": 1000, "coins": 500, "seller": "RetailNet"},
+            {"id": stale["listingId"], "verifiedAt": (now - timedelta(minutes=76)).isoformat(),
+             "price": 1000, "coins": 990, "seller": "RetailNet"},
         ]
         reply = await self.client.get("/api/deals")
-        self.assertEqual([item["id"] for item in reply.json()["items"]], ["fresh"])
+        payload = reply.json()
+        by_lid = {item["id"]: item for item in payload["items"]}
+        self.assertEqual(payload["verifiedCount"], 1)
+        self.assertEqual(by_lid[fresh["listingId"]]["pct"], 50)
+        self.assertEqual(by_lid[stale["listingId"]]["offerStatus"], "unverified")
+        self.assertIsNone(by_lid[stale["listingId"]]["price"])
         self.assertIsNone(self.collection.task)
+
+    async def test_all_imported_watches_are_browsable_before_login(self):
+        with patch.dict(os.environ, {"FK_COOKIE": ""}):
+            payload = (await self.client.get("/api/deals")).json()
+        self.assertEqual(payload["status"], "not_configured")
+        self.assertEqual(payload["total"], 285)
+        self.assertEqual(payload["verifiedCount"], 0)
+        self.assertEqual(len({item["id"] for item in payload["items"]}), 285)
+        self.assertTrue(all(item["image"] and item["url"].startswith("https://www.flipkart.com/") for item in payload["items"]))
+        for item in payload["items"]:
+            self.assertEqual(item["offerStatus"], "unverified")
+            for key in ("price", "coins", "pct", "verifiedAt", "mrp"):
+                self.assertIsNone(item[key])
+        self.assertIsNone(self.collection.task)
+
+    async def test_verified_overlay_keeps_exact_identity_and_safe_links(self):
+        candidate = server.WATCHES[0]
+        self.collection.items = [
+            {"id": candidate["listingId"], "verifiedAt": datetime.now(timezone.utc).isoformat(),
+             "price": 1000, "coins": 500, "pct": 99, "seller": "RetailNet",
+             "url": "https://attacker.invalid", "title": "Another product", "image": "https://attacker.invalid/image"},
+            {"id": "LSTWATUNKNOWN00000000", "verifiedAt": datetime.now(timezone.utc).isoformat(),
+             "price": 1000, "coins": 990, "seller": "Another seller"},
+        ]
+        payload = (await self.client.get("/api/deals")).json()
+        row = next(item for item in payload["items"] if item["id"] == candidate["listingId"])
+        self.assertEqual(payload["total"], 285)
+        self.assertEqual(payload["verifiedCount"], 1)
+        self.assertEqual(row["title"], candidate["title"])
+        self.assertEqual(row["pct"], 50)
+        self.assertIn(candidate["productId"], row["url"])
+        self.assertIn(candidate["listingId"], row["url"])
+        self.assertNotIn("attacker", row["url"])
+        self.assertNotIn("attacker", row["image"])
+
+    async def test_catalog_brand_prefers_watch_title_over_incorrect_source_brand(self):
+        payload = (await self.client.get("/api/deals")).json()
+        row = next(item for item in payload["items"] if item["productId"] == "WATEHRK7DVJVWRMP")
+        self.assertEqual(row["brand"], "Fossil")
+
+    async def test_invalid_metadata_and_invalid_offer_values_cannot_publish(self):
+        candidate = server.WATCHES[0]
+        bad = {**candidate, "productId": "SHT0000000000000"}
+        unsafe_image = {**candidate, "image": "https://user:password@img.flixcart.com/test.jpg"}
+        with patch.object(server, "WATCHES", [bad, unsafe_image]):
+            self.collection.items = [{"id": candidate["listingId"], "verifiedAt": datetime.now(timezone.utc).isoformat(),
+                                      "price": True, "coins": float("inf"), "seller": "RetailNet"}]
+            payload = (await self.client.get("/api/deals")).json()
+        self.assertEqual(payload["total"], 1)
+        self.assertEqual(payload["verifiedCount"], 0)
+        self.assertIsNone(payload["items"][0]["image"])
 
     async def test_missing_session_cannot_start_scan(self):
         with patch.dict(os.environ, {"FK_COOKIE": ""}):

@@ -1,6 +1,6 @@
 # The Watch Edit
 
-An independent watch catalog for a free Render trial. It contains 285 candidate watch listings and a dedicated hourly Flipkart checker. Candidates appear only after a signed-in check confirms their exact listing, delivery stock and at least 45% SuperCoins at the returned price.
+An independent watch catalog for a free Render trial. Its 285 watch models are always browsable with names, photos and exact product links. Current prices and rewards appear after a signed-in hourly check confirms the exact listing, delivery stock and at least 45% SuperCoins at the returned price.
 
 ## Run
 
@@ -10,11 +10,22 @@ Install `requirements.txt`, configure `.env.example` values in the process envir
 
 Use the free web service in `render.yaml`. Keep one worker because the catalog and hourly lock live in that process. Page visits read the saved snapshot. The service accepts checks only through `POST /api/refresh` with `Authorization: Bearer <REFRESH_SECRET>`.
 
-Set `FK_COOKIE` to a dedicated signed-in Flipkart session, with optional `FK_PROXY` when the hosting network needs it. Supply these through Render's secret environment settings. The service accepts one scan per hour, makes at most two requests concurrently and spaces request starts by one second. A failed login or five upstream errors stops the pass. A new snapshot replaces the old collection after the pass finishes. Each offer expires after 75 minutes.
+Add dedicated Flipkart sessions through Render's secret environment settings. Open the `watch-edit-hourly` service, choose **Environment**, then add **FK_ACCOUNTS** with a JSON array in its value field.
+
+```json
+[
+  {"label": "Account 1", "cookie": "COOKIE_FROM_FIRST_ACCOUNT"},
+  {"label": "Account 2", "cookie": "COOKIE_FROM_SECOND_ACCOUNT"}
+]
+```
+
+Each cookie is the complete Cookie header from that signed-in account. Escape any double quotes and backslashes as required by JSON. Use Render's **Save, rebuild, and deploy** action after changing it. The legacy `FK_COOKIE` and optional `FK_PROXY` settings remain available for one account. A per-account optional `proxy` accepts an HTTP or HTTPS proxy URL. `FK_ACCOUNTS` takes precedence when provided.
+
+The service shares each hourly pass across these accounts, makes at most two requests concurrently, limits each account to one active request and spaces all request starts by one second. An expired account is disabled for the pass and the candidate can use one other account. All expired accounts or five upstream errors stop the pass. A fresh offer snapshot replaces the previous one after the pass finishes. Offer values expire after 75 minutes while the browsable watch models remain.
 
 Configure repository Actions secrets `WATCH_SITE_URL` and `WATCH_REFRESH_SECRET`. The included workflow calls the service hourly at minute 17 and supports a manual run. GitHub scheduled jobs can be delayed. Inactive public repositories can have their schedule disabled by GitHub after 60 days.
 
-Free Render services sleep when idle. The hourly trigger wakes the service. The first visitor after sleep may wait for startup. The trial snapshot is held in memory and clears on service restart, so the collection can be empty until the next successful hourly pass. This keeps the trial free of a database dependency.
+Free Render services sleep when idle. The hourly trigger wakes the service. The first visitor after sleep may wait for startup. The trial offer snapshot is held in memory and clears on service restart, so prices and rewards await the next successful hourly pass. The imported collection remains browsable. This keeps the trial free of a database dependency.
 
 ## Links and verification
 

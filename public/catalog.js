@@ -7,21 +7,26 @@ const template = document.querySelector('#product-template');
 const message = document.querySelector('#message');
 const resultCount = document.querySelector('#result-count');
 const updatedAt = document.querySelector('#updated-at');
+const catalogStatus = document.querySelector('#catalog-status');
+const pageCount = document.querySelector('#page-count');
+const showMore = document.querySelector('#show-more');
 
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const numbers = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
-const knownBrands = ['Tommy Hilfiger', 'Kenneth Cole', 'French Connection', 'Daniel Klein', 'Michael Kors', 'Peter England', 'Louis Philippe', 'Anne Klein', 'Van Heusen', 'Allen Solly', 'Titan', 'Fastrack', 'Sonata', 'Casio', 'Fossil', 'Skechers', 'Timex', 'Slazenger', 'MVMT', 'Nautica', 'Maserati', 'Zoop'];
+const knownBrands = ['Tommy Hilfiger', 'Kenneth Cole', 'French Connection', 'Daniel Klein', 'Michael Kors', 'Peter England', 'Louis Philippe', 'Anne Klein', 'Van Heusen', 'Allen Solly', 'Emporio Armani', 'Hugo Boss', 'Titan', 'Fastrack', 'Sonata', 'Casio', 'Fossil', 'Skechers', 'Timex', 'Slazenger', 'MVMT', 'Nautica', 'Maserati', 'Zoop'];
+const featuredBrands = ['Titan', 'Casio', 'Fossil', 'Tommy Hilfiger', 'Anne Klein', 'Kenneth Cole', 'Timex', 'Sonata', 'Skechers', 'Daniel Klein'];
 let items = [];
 let state = 'loading';
 let checkedAt = null;
 let refreshing = false;
 let signature = '';
+let visibleLimit = 24;
 
 function safeUrl(value, image = false) {
   try {
     const url = new URL(value);
     if (url.protocol !== 'https:' || url.username || url.password) return null;
-    if (image && !url.hostname.endsWith('.flixcart.com')) return null;
+    if (image ? !url.hostname.endsWith('.flixcart.com') : !['www.flipkart.com', 'flipkart.com'].includes(url.hostname)) return null;
     return url.href;
   } catch {
     return null;
@@ -31,13 +36,28 @@ function safeUrl(value, image = false) {
 function normalize(item) {
   if (!item || typeof item.title !== 'string' || typeof item.id !== 'string') return null;
   if (!/^LSTWAT[A-Z0-9]+$/.test(item.id) && !/^WAT[A-Z0-9]{13}$/.test(item.id)) return null;
-  if (![item.price, item.coins, item.pct].every(value => typeof value === 'number' && Number.isFinite(value) && value > 0)) return null;
-  if (item.pct < 45) return null;
   const url = safeUrl(item.url);
   if (!url) return null;
   const title = item.title.trim();
-  const brand = knownBrands.find(name => title.toLowerCase().includes(name.toLowerCase())) || title.split(/\s+/)[0];
-  return { ...item, title, brand, url, image: safeUrl(item.image, true) };
+  const brand = knownBrands.find(name => title.toLowerCase().includes(name.toLowerCase())) || item.brand || title.split(/\s+/)[0];
+  const verified = item.offerStatus === 'verified' && [item.price, item.coins, item.pct].every(value => typeof value === 'number' && Number.isFinite(value) && value > 0) && item.pct >= 45;
+  return { ...item, title, brand, url, verified, image: safeUrl(item.image, true) };
+}
+
+function collectionOrder(list) {
+  const groups = new Map();
+  for (const item of list) {
+    if (!groups.has(item.brand)) groups.set(item.brand, []);
+    groups.get(item.brand).push(item);
+  }
+  const brands = [...featuredBrands.filter(name => groups.has(name)), ...[...groups.keys()].filter(name => !featuredBrands.includes(name)).sort()];
+  const ordered = [];
+  for (let index = 0; ordered.length < list.length; index += 1) {
+    for (const brand of brands) {
+      if (groups.get(brand)[index]) ordered.push(groups.get(brand)[index]);
+    }
+  }
+  return ordered;
 }
 
 function updateBrands() {
@@ -57,25 +77,30 @@ function card(item) {
   }
   image.addEventListener('error', hideImage, { once: true });
   if (item.image) {
-    image.src = item.image;
+    image.src = item.image.replace('/1500/1500/', '/416/416/');
     image.alt = item.title;
   } else hideImage();
-  element.querySelector('.reward-badge').textContent = numbers.format(item.pct) + '% back';
   element.querySelector('.product-brand').textContent = item.brand;
-  const heading = element.querySelector('h2');
+  const heading = element.querySelector('h3');
   heading.textContent = item.title;
   heading.title = item.title;
-  element.querySelector('.price').textContent = rupees.format(item.price);
-  if (typeof item.mrp === 'number' && Number.isFinite(item.mrp) && item.mrp > item.price) {
-    const mrp = element.querySelector('.mrp');
-    mrp.textContent = rupees.format(item.mrp);
-    mrp.hidden = false;
+  if (item.verified) {
+    const badge = element.querySelector('.reward-badge');
+    badge.hidden = false;
+    badge.textContent = numbers.format(item.pct) + '% back';
+    element.querySelector('.offer-details').hidden = false;
+    element.querySelector('.price').textContent = rupees.format(item.price);
+    if (typeof item.mrp === 'number' && Number.isFinite(item.mrp) && item.mrp > item.price) {
+      const mrp = element.querySelector('.mrp');
+      mrp.textContent = rupees.format(item.mrp);
+      mrp.hidden = false;
+    }
+    element.querySelector('.coins').textContent = numbers.format(item.coins) + ' SuperCoins';
   }
-  element.querySelector('.coins').textContent = numbers.format(item.coins) + ' SuperCoins';
-  element.querySelector('.seller').textContent = item.seller ? 'Seller · ' + item.seller : '';
   const link = element.querySelector('.product-link');
   link.href = item.url;
   link.dataset.id = item.id;
+  link.textContent = item.verified ? 'View offer on Flipkart' : 'View price on Flipkart';
   link.setAttribute('aria-label', 'View ' + item.title + ' on Flipkart');
   return element;
 }
@@ -83,38 +108,41 @@ function card(item) {
 function refreshAge() {
   const stamp = checkedAt && new Date(checkedAt);
   if (!stamp || !Number.isFinite(stamp.getTime())) {
-    updatedAt.textContent = 'Checked hourly';
+    updatedAt.textContent = 'Live offers appear after verification';
     return;
   }
   const minutes = Math.max(0, Math.floor((Date.now() - stamp.getTime()) / 60000));
   const age = minutes < 1 ? 'just now' : minutes < 60 ? minutes + ' min ago' : Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm ago';
-  updatedAt.textContent = 'Updated ' + age;
+  updatedAt.textContent = 'Offers checked ' + age;
   updatedAt.title = stamp.toLocaleString('en-IN');
 }
 
 function render() {
   const terms = search.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const shown = items.filter(item => {
-    const bandMatches = reward.value === '50' ? item.pct <= 60 : reward.value === '90' ? item.pct > 80 : true;
-    const text = (item.title + ' ' + item.brand + ' ' + (item.seller || '')).toLowerCase();
-    return bandMatches && (!brandSelect.value || brandSelect.value === item.brand) && terms.every(term => text.includes(term));
+    const matchesReward = reward.value === '50' ? item.verified && item.pct >= 45 && item.pct <= 60 : reward.value === '90' ? item.verified && item.pct > 80 : true;
+    const text = [item.title, item.brand, item.seller || ''].join(' ').toLowerCase();
+    return matchesReward && (!brandSelect.value || brandSelect.value === item.brand) && terms.every(term => text.includes(term));
   });
-  if (sort.value === 'price') shown.sort((a, b) => a.price - b.price);
+  if (sort.value === 'price') shown.sort((a, b) => (a.verified ? a.price : Infinity) - (b.verified ? b.price : Infinity));
   else if (sort.value === 'latest') shown.sort((a, b) => String(b.verifiedAt || '').localeCompare(String(a.verifiedAt || '')));
-  else shown.sort((a, b) => b.pct - a.pct || a.price - b.price);
-
+  else if (sort.value === 'reward') shown.sort((a, b) => (b.verified ? b.pct : -1) - (a.verified ? a.pct : -1));
+  const visible = shown.slice(0, visibleLimit);
   const focused = document.activeElement?.dataset.id;
-  products.replaceChildren(...shown.map(card));
+  products.replaceChildren(...visible.map(card));
   if (focused) [...products.querySelectorAll('a')].find(link => link.dataset.id === focused)?.focus({ preventScroll: true });
-  resultCount.textContent = state === 'loading' ? 'Loading the collection' : shown.length + (shown.length === 1 ? ' watch' : ' watches');
+  resultCount.textContent = state === 'loading' ? 'Loading watches' : shown.length + (shown.length === 1 ? ' watch' : ' watches');
+  pageCount.textContent = shown.length ? 'Showing ' + visible.length + ' of ' + shown.length + ' watches' : '';
+  showMore.hidden = visible.length >= shown.length;
   message.hidden = shown.length > 0;
-  let text = 'No watches match these filters.';
-  if (state === 'loading') text = 'Finding the latest watches…';
-  else if (state === 'not_configured') text = 'The collection is being prepared. Please check back soon.';
+  let text = 'No watches match these filters. Try another brand or search.';
+  if (state === 'loading') text = 'Loading the watch collection…';
   else if (state === 'error') text = 'The collection is temporarily unavailable. Please try again shortly.';
-  else if (state === 'refreshing' && !items.length) text = 'The hourly collection update is in progress. Please check back shortly.';
-  else if (!items.length) text = 'There are no qualifying watch offers in this update. Check back after the next hourly refresh.';
+  else if (reward.value && !items.some(item => item.verified)) text = 'Live reward checks are pending. Choose All watches to browse the collection.';
+  else if (!items.length) text = 'The watch collection is being prepared. Please check back soon.';
   message.firstElementChild.textContent = text;
+  const verifiedCount = items.filter(item => item.verified).length;
+  catalogStatus.textContent = state === 'error' ? 'Collection temporarily unavailable' : verifiedCount ? verifiedCount + ' verified SuperCoin offers in the collection' : 'Browse the collection. Live offers are awaiting verification.';
   refreshAge();
 }
 
@@ -122,7 +150,7 @@ async function refresh() {
   if (refreshing || document.hidden) return;
   refreshing = true;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8000);
+  const timeout = setTimeout(() => controller.abort(), 12000);
   try {
     const response = await fetch('/api/deals', { signal: controller.signal });
     if (!response.ok) throw new Error('Collection unavailable');
@@ -131,7 +159,7 @@ async function refresh() {
     const next = JSON.stringify(payload);
     if (signature !== next || state === 'error') {
       signature = next;
-      items = payload.items.map(normalize).filter(Boolean);
+      items = collectionOrder(payload.items.map(normalize).filter(Boolean));
       state = ['ready', 'not_configured', 'refreshing'].includes(payload.status) ? payload.status : 'ready';
       checkedAt = payload.updatedAt;
       updateBrands();
@@ -147,9 +175,15 @@ async function refresh() {
   }
 }
 
+function filterChanged() {
+  visibleLimit = 24;
+  render();
+}
+
 document.querySelector('.filters').addEventListener('submit', event => event.preventDefault());
-search.addEventListener('input', render);
-for (const select of [reward, brandSelect, sort]) select.addEventListener('change', render);
+search.addEventListener('input', filterChanged);
+for (const select of [reward, brandSelect, sort]) select.addEventListener('change', filterChanged);
+showMore.addEventListener('click', () => { visibleLimit += 24; render(); });
 document.addEventListener('visibilitychange', refresh);
 setInterval(refresh, 5 * 60000);
 setInterval(() => { if (!document.hidden) refreshAge(); }, 60000);

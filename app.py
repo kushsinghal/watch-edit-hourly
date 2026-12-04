@@ -4,22 +4,78 @@ import asyncio
 import hmac
 import json
 import logging
+import math
 import os
+import re
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlencode, urlsplit
 
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from lib.accounts import AccountPool, AccountSettingsError, load_accounts
 from lib.flipkart import AuthenticationRequired, CheckUnavailable, check
 
 ROOT = Path(__file__).resolve().parent
 WATCHES = json.loads((ROOT / "data/watches.json").read_text(encoding="utf-8-sig"))
+BRANDS = sorted({watch["brand"] for watch in WATCHES if watch.get("brand")}, key=len, reverse=True)
 logger = logging.getLogger("watch_edit")
+
+
+def catalog_image(value):
+    if not isinstance(value, str):
+        return None
+    try:
+        url = urlsplit(value)
+        if (url.scheme == "https" and (url.hostname or "").endswith(".flixcart.com")
+                and url.username is None and url.password is None):
+            return value.replace("/1500/1500/", "/400/400/")
+    except ValueError:
+        pass
+    return None
+
+
+def catalog_row(candidate):
+    pid, lid, title = candidate.get("productId"), candidate.get("listingId"), candidate.get("title")
+    if (not isinstance(pid, str) or not re.fullmatch(r"WAT[A-Z0-9]{13}", pid)
+            or not isinstance(lid, str) or not re.fullmatch(r"LST" + re.escape(pid) + r"[A-Z0-9]+", lid)
+            or not isinstance(title, str) or not title.strip()):
+        return None
+    brand = next((brand for brand in BRANDS if re.search(r"\b" + re.escape(brand) + r"\b", title, re.I)), None)
+    return {
+        "id": lid, "productId": pid, "title": title.strip(), "brand": brand or candidate.get("brand"),
+        "image": catalog_image(candidate.get("image")),
+        "url": "https://www.flipkart.com/product/p/itme?" + urlencode({"pid": pid, "lid": lid}),
+        "offerStatus": "unverified", "price": None, "mrp": None, "coins": None,
+        "pct": None, "verifiedAt": None, "seller": None,
+    }
+
+
+def verified_values(offer, now):
+    try:
+        checked_at = datetime.fromisoformat(offer.get("verifiedAt", ""))
+        if checked_at.tzinfo is None or not now - timedelta(minutes=75) <= checked_at <= now + timedelta(seconds=60):
+            return None
+    except (TypeError, ValueError):
+        return None
+    values = [offer.get("price"), offer.get("coins")]
+    if not all(type(value) in (int, float) and math.isfinite(value) and value > 0 for value in values):
+        return None
+    percent = round(offer["coins"] / offer["price"] * 100, 2)
+    seller = offer.get("seller")
+    if percent < 45 or not isinstance(seller, str) or not seller.strip():
+        return None
+    mrp = offer.get("mrp")
+    return {
+        "offerStatus": "verified", "price": offer["price"], "coins": offer["coins"],
+        "pct": percent, "mrp": mrp if type(mrp) in (int, float) and math.isfinite(mrp) and mrp > 0 else None,
+        "verifiedAt": checked_at.isoformat(), "seller": seller.strip(),
+    }
 
 
 class Collection:
@@ -32,7 +88,10 @@ class Collection:
         self.report = {}
 
     def configured(self):
-        return bool(os.getenv("FK_COOKIE", "").strip() and os.getenv("REFRESH_SECRET", "").strip())
+        try:
+            return bool(load_accounts() and os.getenv("REFRESH_SECRET", "").strip())
+        except AccountSettingsError:
+            return False
 
     async def start(self):
         async with self.lock:
@@ -50,21 +109,14 @@ class Collection:
         completed = 0
         next_index = 0
         stop = asyncio.Event()
-        request_lock = asyncio.Lock()
-        next_request = 0.0
 
-        async def worker(client):
-            nonlocal next_index, next_request, completed, errors
+        async def worker(pool):
+            nonlocal next_index, completed, errors
             while next_index < len(WATCHES) and not stop.is_set():
                 candidate = WATCHES[next_index]
                 next_index += 1
-                async with request_lock:
-                    await asyncio.sleep(max(0, next_request - time.monotonic()))
-                    next_request = time.monotonic() + 1
-                if stop.is_set():
-                    return
                 try:
-                    item = await check(client, candidate, os.getenv("CHECK_PINCODE", "110001"))
+                    item = await pool.check(candidate, os.getenv("CHECK_PINCODE", "110001"))
                     completed += 1
                     if item:
                         item["image"] = item["image"] or candidate.get("image")
@@ -81,15 +133,11 @@ class Collection:
 
         status = "complete"
         try:
-            async with httpx.AsyncClient(
-                headers={"Cookie": os.environ["FK_COOKIE"]}, timeout=12,
-                follow_redirects=False, proxy=os.getenv("FK_PROXY") or None,
-                limits=httpx.Limits(max_connections=2, max_keepalive_connections=2),
-            ) as client:
+            async with AccountPool(load_accounts(), verifier=check, client_factory=httpx.AsyncClient) as pool:
                 async with asyncio.timeout(780):
                     async with asyncio.TaskGroup() as group:
-                        group.create_task(worker(client))
-                        group.create_task(worker(client))
+                        group.create_task(worker(pool))
+                        group.create_task(worker(pool))
             if stop.is_set() or errors:
                 status = "partial"
         except asyncio.CancelledError:
@@ -108,12 +156,24 @@ class Collection:
         logger.info("Watch refresh %s", json.dumps(self.report))
 
     def public(self):
-        cutoff = (datetime.now(timezone.utc) - timedelta(minutes=75)).isoformat()
-        items = [item for item in self.items if item["verifiedAt"] >= cutoff]
+        now = datetime.now(timezone.utc)
+        offers = {item.get("id"): item for item in self.items}
+        items = []
+        for candidate in WATCHES:
+            row = catalog_row(candidate)
+            if row is None:
+                continue
+            offer = offers.get(row["id"])
+            values = verified_values(offer, now) if offer else None
+            if values:
+                row.update(values)
+                row["image"] = catalog_image(offer.get("image")) or row["image"]
+            items.append(row)
         status = "ready" if self.configured() else "not_configured"
         if self.task and not self.task.done():
             status = "refreshing"
-        return {"items": items, "updatedAt": self.updated_at, "status": status}
+        return {"items": items, "updatedAt": self.updated_at, "status": status,
+                "total": len(items), "verifiedCount": sum(item["offerStatus"] == "verified" for item in items)}
 
 
 collection = Collection()
@@ -168,7 +228,7 @@ async def refresh(request: Request):
     if not authorized(request):
         return JSONResponse({"error": "Unauthorized"}, status_code=401)
     if not collection.configured():
-        return JSONResponse({"error": "Dedicated Flipkart session is required"}, status_code=503)
+        return JSONResponse({"error": "Valid dedicated Flipkart account settings are required"}, status_code=503)
     return JSONResponse({"status": await collection.start()}, status_code=202)
 
 

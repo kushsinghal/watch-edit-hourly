@@ -21,6 +21,10 @@ def request(path, method="GET"):
 # Free Render services can need time to wake. Retry transport/gateway failures only.
 for attempt in range(4):
     try:
+        health = request("/api/health")
+        if not health.get("configured"):
+            print("Hourly checker is waiting for its dedicated Flipkart account settings.")
+            raise SystemExit(0)
         result = request("/api/refresh", "POST")
         break
     except urllib.error.HTTPError as exc:
