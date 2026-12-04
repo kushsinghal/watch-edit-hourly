@@ -54,6 +54,14 @@ class AdminTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(restored.settings["pincode"], "400001")
             self.assertEqual([a.cookie for a in restored.accounts()], ["session=original", "session=fixture-second"])
 
+    async def test_render_dashboard_generated_raw_key(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
+            "WATCH_LOCAL_STATE_DIR": directory, "WATCH_SETTINGS_KEY": "k9Vq81Z6L0aYuBy3xPiRsDcJ7tAs2GFo",
+        }):
+            store = server.Store()
+            await store.exchange("settings", {"pincode": "110001"})
+            self.assertEqual(await store.exchange("settings"), {"pincode": "110001"})
+
     async def test_affiliate_redirect_keeps_exact_listing(self):
         pid, lid = "WAT1234567890123", "LSTWAT1234567890123A"
         def redirect(request):

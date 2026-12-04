@@ -40,11 +40,16 @@ class Store:
             raise StorageError("Configure persistent settings storage in Render")
         try:
             raw_key = self.key.strip().strip("\"'")
-            key = bytes.fromhex(raw_key) if re.fullmatch(r"[0-9a-fA-F]{64}", raw_key) else base64.b64decode(
-                raw_key + "=" * (-len(raw_key) % 4), altchars=b"-_", validate=True)
+            if re.fullmatch(r"[!-~]{32}", raw_key):
+                # Render's dashboard Generate action can return 32 literal characters.
+                key = raw_key.encode("ascii")
+            elif re.fullmatch(r"[0-9a-fA-F]{64}", raw_key):
+                key = bytes.fromhex(raw_key)
+            else:
+                key = base64.b64decode(raw_key + "=" * (-len(raw_key) % 4), altchars=b"-_", validate=True)
             cipher = Fernet(base64.urlsafe_b64encode(key))
         except ValueError:
-            raise StorageError("WATCH_SETTINGS_KEY must be a Base64 or hexadecimal 32-byte key.") from None
+            raise StorageError("WATCH_SETTINGS_KEY must be a generated 32-byte key.") from None
         try:
             encoded = cipher.encrypt(json.dumps(value).encode()).decode() if value is not None else None
             if self.path and not os.getenv("RENDER"):
