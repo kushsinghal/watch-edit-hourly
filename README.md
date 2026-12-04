@@ -55,13 +55,15 @@ Escape any double quotes and backslashes as required by JSON. The legacy `FK_COO
 
 The service shares each hourly pass across these accounts, makes at most two requests concurrently, limits each account to one active request and spaces all request starts by one second. An expired account is disabled for the pass and the candidate can use another configured account. All expired accounts or five upstream errors stop the pass. Sessions still need renewal after they expire. A fresh offer snapshot replaces the previous one after the pass finishes. Offer values expire after 75 minutes while the browsable watch models remain.
 
-Configure repository Actions secrets `WATCH_SITE_URL` and `WATCH_REFRESH_SECRET`. The included workflow calls the service hourly at minute 17 and supports a manual run. GitHub scheduled jobs can be delayed. Inactive public repositories can have their schedule disabled by GitHub after 60 days.
+Configure repository Actions secrets `WATCH_SITE_URL` and `WATCH_REFRESH_SECRET`. The included workflow calls the service hourly at minute 17 UTC (minute 47 IST) and supports a manual run. GitHub scheduled jobs can be delayed. Inactive public repositories can have their schedule disabled by GitHub after 60 days.
 
-Free Render services sleep when idle. The hourly trigger wakes the service. The first visitor after sleep may wait for startup. The trial offer snapshot is held in memory and clears on service restart, so prices and rewards await the next successful hourly pass. The imported collection remains browsable. This keeps the trial free of a database dependency.
+To keep the free Render service warm between hourly scans, configure an external HTTP monitor to send a GET every 10 minutes to `https://watch-edit-hourly.onrender.com/api/health`. It needs no authentication and does not start a watch check. Keep the GitHub workflow as the hourly scan trigger. Render counts warm runtime toward the workspace's free instance hours.
+
+When persistent storage is configured, the service restores its last saved offer snapshot on startup and applies the same 75-minute offer expiry. The imported collection remains browsable even if offer data expires.
 
 ## Links and verification
 
-Product IDs, exact listing IDs, names and photos were imported from the public reference collection on December 5, 2026. Imported candidates contain no current price or reward claims. Fresh signed-in checks calculate the displayed reward. Product links go directly to the exact Flipkart listing. An owned affiliate converter can be configured in a future change.
+Product IDs, exact listing IDs, names and photos were imported from the public reference collection on December 5, 2026. Imported candidates contain no current price or reward claims. Fresh signed-in checks calculate the displayed reward. Product links go directly to the exact Flipkart listing until you configure an affiliate converter in the Control Room.
 
 Offers can change between hourly checks and depend on account and delivery location. The checker uses `CHECK_PINCODE`, default `110001`. A qualifying check at that PIN is not a delivery guarantee for every buyer.
 
