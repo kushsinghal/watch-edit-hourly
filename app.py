@@ -1,4 +1,4 @@
-"""Independent watch collection. Only the authenticated hourly trigger checks Flipkart."""
+"""Independent watch collection. Scheduled scans and authenticated triggers share the same interval and lock."""
 
 import asyncio
 import hmac
@@ -452,15 +452,33 @@ class Collection:
 collection = Collection()
 
 
+async def watch_schedule():
+    # The external trigger can wake Render. While awake, keep the saved interval
+    # even when GitHub delivers the next scheduled event late.
+    while True:
+        if (not collection.settings.get("paused")
+                and (collection.last_started is None or time.time() - collection.last_started >= collection.interval())
+                and collection.configured()):
+            status = await collection.start()
+            if status == "started":
+                logger.info("Started due catalog scan from service timer")
+        await asyncio.sleep(30)
+
+
 @asynccontextmanager
 async def lifespan(app):
     await collection.restore()
-    yield
-    tasks = [task for task in (collection.task, collection.link_task) if task and not task.done()]
-    for task in tasks:
-        task.cancel()
-    if tasks:
-        await asyncio.gather(*tasks, return_exceptions=True)
+    timer = asyncio.create_task(watch_schedule())
+    try:
+        yield
+    finally:
+        timer.cancel()
+        await asyncio.gather(timer, return_exceptions=True)
+        tasks = [task for task in (collection.task, collection.link_task) if task and not task.done()]
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)

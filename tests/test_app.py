@@ -73,6 +73,25 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
             await self.collection.task
             self.assertEqual(calls, 2)
 
+    async def test_awake_timer_starts_only_due_configured_unpaused_scans(self):
+        with patch.object(self.collection, "start", new_callable=AsyncMock) as start:
+            async def tick():
+                with patch.object(asyncio, "sleep", side_effect=asyncio.CancelledError):
+                    with self.assertRaises(asyncio.CancelledError):
+                        await server.watch_schedule()
+
+            self.collection.settings["paused"] = True
+            await tick()
+            self.collection.settings["paused"] = False
+            self.collection.last_started = server.time.time()
+            await tick()
+            self.collection.last_started -= self.collection.interval()
+            with patch.object(self.collection, "configured", return_value=False):
+                await tick()
+            start.assert_not_awaited()
+            await tick()
+            start.assert_awaited_once_with()
+
     async def test_old_cached_offers_expire_without_rechecking(self):
         now = datetime.now(timezone.utc)
         fresh, stale = server.WATCHES[:2]
