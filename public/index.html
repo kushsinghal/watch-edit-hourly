@@ -9,21 +9,21 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/catalog.css?v=9">
-  <script src="/catalog.js?v=9" defer></script>
+  <link rel="stylesheet" href="/catalog.css?v=10">
+  <script src="/catalog.js?v=10" defer></script>
 </head>
 <body>
   <a class="skip" href="#collection">Skip to collection</a>
   <header class="header"><div class="frame masthead">
     <a class="wordmark" href="/" aria-label="The Watch Edit home"><span class="mark" aria-hidden="true"></span>THE WATCH EDIT</a>
-    <nav aria-label="Main navigation"><a href="#collection">Collection</a><a href="#about">About SuperCoins</a><a href="/admin" id="control-room" hidden>Control Room</a></nav>
+    <nav aria-label="Main navigation"><a href="#collection">Collection</a><a href="/admin" id="control-room" hidden>Control Room</a></nav>
   </div></header>
   <main>
     <section class="hero frame" aria-labelledby="hero-title">
       <div class="hero-copy">
         <p class="eyebrow hero-kicker"><span class="signal" aria-hidden="true"></span> Verified Flipkart watch deals</p>
         <h1 id="hero-title">Find your next watch.<br><em>Make every SuperCoin count.</em></h1>
-        <p class="intro">Compare the price you pay with the SuperCoins you earn. Set a value per coin to see what each watch could effectively cost you.</p>
+        <p class="intro">Compare the price you pay with the SuperCoins you earn.</p>
         <a class="button hero-button" href="#collection">Explore the Collection <span aria-hidden="true">↓</span></a>
       </div>
       <aside class="spotlight" id="spotlight" aria-label="Featured watch">
@@ -41,8 +41,7 @@
           <div class="math" id="spotlight-value" hidden>
             <span class="selling-label">Selling price</span><div class="price-row"><strong></strong><del hidden></del></div>
             <p class="earned"></p>
-            <p class="estimate"><span>Est. effective price</span><strong></strong></p>
-            <small class="basis"></small>
+
             <time class="checked-at" hidden></time>
           </div>
         </div>
@@ -59,29 +58,20 @@
             <div class="brand-panel"><label class="sr-only" for="brand-search">Search brands</label><input type="search" id="brand-search" placeholder="Find a brand" autocomplete="off"><div id="brand-options" class="brand-options"></div></div>
           </details>
           <label class="sort"><span class="sr-only">Sort by</span><select id="sort">
-            <option value="effective">Best effective price</option><option value="reward">Highest SuperCoin %</option>
-            <option value="discount">Highest discount %</option><option value="latest">Latest verified</option><option value="price">Lowest selling price</option>
+            <option value="price">Lowest selling price</option><option value="reward">Highest SuperCoin %</option>
+            <option value="discount">Highest discount %</option><option value="latest">Latest verified</option>
           </select></label>
         </div>
         <div id="categories" class="categories" role="group" aria-label="Style and gender"></div>
       </div>
       <div class="results-head"><p id="result-count" aria-live="polite"></p>
-        <label class="coin-value">Your value per coin <select id="coin-value" aria-describedby="coin-explanation">
-          <option value="0">₹0</option><option value="0.25">₹0.25</option><option value="0.5" selected>₹0.50</option><option value="0.75">₹0.75</option><option value="1">₹1</option>
-        </select></label>
       </div>
       <div id="active-filters" class="active-filters" aria-label="Active filters" hidden></div>
       <div class="products" id="products" aria-busy="true"></div>
       <div class="empty" id="empty" hidden><h3></h3><p></p><button type="button" class="button" id="empty-reset">Clear filters</button></div>
-      <div class="load-area" id="load-area" hidden><p id="page-count" aria-live="polite"></p><button class="button secondary" id="load-more" type="button">Load 24 More</button></div>
       <noscript><p>Enable JavaScript to view the watch collection.</p></noscript>
     </section>
 
-    <section class="about" id="about" aria-labelledby="about-title"><div class="frame about-inner">
-      <h2 id="about-title">About <em>SuperCoins</em></h2>
-      <div><p id="coin-explanation">You pay the selling price on Flipkart. The estimate subtracts the reward at your chosen value per coin, starting at ₹0.50. The value you receive depends on how you redeem your coins.</p>
-      <a href="https://www.flipkart.com/supercoin" class="text-link" target="_blank" rel="noopener noreferrer">Flipkart’s SuperCoin terms ↗</a></div>
-    </div></section>
   </main>
   <footer class="frame footer"><a class="wordmark" href="/">THE WATCH EDIT</a><p>We may earn a commission when you buy through our affiliate links.</p></footer>
   <button type="button" id="back-top" class="back-top" hidden>↑ Back to Top</button>
@@ -90,7 +80,7 @@
       <div class="deal-photo"><img width="416" height="416" loading="lazy" decoding="async" alt=""><span class="discount" hidden></span><span class="reward" hidden><span class="coin" aria-hidden="true">S</span><span></span></span></div>
       <div class="deal-copy"><p class="brand-name"></p><h3></h3><p class="spec"></p>
         <div class="math" hidden><span class="selling-label">Selling price</span><div class="price-row"><strong></strong><del hidden></del></div><p class="earned"></p>
-          <p class="estimate"><span>Est. effective price</span><strong></strong></p><small class="basis"></small></div>
+          </div>
         <time class="checked-at" hidden></time><p class="unverified" hidden>Offer awaiting verification</p><p class="link-pending" hidden>Affiliate link pending</p>
         <span class="deal-cta">View on Flipkart <span aria-hidden="true">↗</span></span>
       </div>

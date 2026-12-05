@@ -1,5 +1,4 @@
 const $ = (selector, root = document) => root.querySelector(selector);
-const size = 24;
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 });
 const number = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
 const checkTime = new Intl.DateTimeFormat('en-IN', {
@@ -25,7 +24,7 @@ const brandMenu = $('#brand-menu');
 const sort = $('#sort');
 const products = $('#products');
 const template = $('#deal-template');
-const filters = { tier: 'all', categories: new Set(), brand: '', search: '', sort: 'effective', batches: 1 };
+const filters = { tier: 'all', categories: new Set(), brand: '', search: '', sort: 'price' };
 let catalog = [];
 let brands = [];
 let phase = 'loading';
@@ -35,17 +34,6 @@ let pending = false;
 let lastPayload = '';
 let searchTimer;
 let adminVisible = false;
-const coinChoice = $('#coin-value');
-try {
-  const saved = localStorage.getItem('watch-edit-coin-value');
-  if ([...coinChoice.options].some(option => option.value === saved)) coinChoice.value = saved;
-} catch { /* Use the displayed default when storage is unavailable. */ }
-let coinValue = Number(coinChoice.value);
-
-function effectivePrice(item) {
-  return Math.max(0, Math.round((item.price - item.coins * coinValue) * 100) / 100);
-}
-
 function element(tag, text, className) {
   const node = document.createElement(tag);
   if (text) node.textContent = text;
@@ -146,8 +134,6 @@ function showMath(box, item) {
   mrp.hidden = !(item.mrp > item.price);
   mrp.textContent = mrp.hidden ? '' : 'MRP ' + currency.format(item.mrp);
   $('.earned', box).textContent = '+' + number.format(item.coins) + ' SuperCoins earned';
-  $('.estimate strong', box).textContent = currency.format(effectivePrice(item));
-  $('.basis', box).textContent = 'At ' + coinChoice.selectedOptions[0].textContent + ' per coin';
 }
 
 function dealCard(item) {
@@ -200,8 +186,7 @@ function readUrl() {
   filters.categories = new Set(params.getAll('category').filter(key => Object.hasOwn(categoryLabels, key)));
   filters.brand = params.get('brand') || '';
   filters.search = params.get('q') || '';
-  filters.sort = [...sort.options].some(option => option.value === params.get('sort')) ? params.get('sort') : 'effective';
-  filters.batches = Math.max(1, Math.min(10000, Number.parseInt(params.get('show') || params.get('page'), 10) || 1));
+  filters.sort = [...sort.options].some(option => option.value === params.get('sort')) ? params.get('sort') : 'price';
   search.value = filters.search;
   sort.value = filters.sort;
 }
@@ -213,8 +198,7 @@ function writeUrl(push = false, hash = location.hash) {
   for (const category of filters.categories) url.searchParams.append('category', category);
   if (filters.brand) url.searchParams.set('brand', filters.brand);
   if (filters.search) url.searchParams.set('q', filters.search);
-  if (filters.sort !== 'effective') url.searchParams.set('sort', filters.sort);
-  if (filters.batches > 1) url.searchParams.set('show', filters.batches);
+  if (filters.sort !== 'price') url.searchParams.set('sort', filters.sort);
   url.hash = hash;
   if (url.href !== location.href) history[push ? 'pushState' : 'replaceState'](null, '', url);
 }
@@ -227,7 +211,6 @@ function jumpToCollection() {
 
 function change(update, { push = true } = {}) {
   update();
-  filters.batches = 1;
   writeUrl(push);
   render();
 }
@@ -238,7 +221,7 @@ function reset() {
     filters.categories.clear();
     filters.brand = '';
     search.value = filters.search = '';
-    sort.value = filters.sort = 'effective';
+    sort.value = filters.sort = 'price';
   });
 }
 
@@ -325,7 +308,6 @@ function matchesOtherFilters(item) {
 }
 
 const compare = {
-  effective: (a, b) => a.verified && b.verified ? effectivePrice(a) - effectivePrice(b) || a.price - b.price : 0,
   price: (a, b) => (a.price ?? Infinity) - (b.price ?? Infinity),
   reward: (a, b) => (b.pct || 0) - (a.pct || 0),
   discount: (a, b) => b.discount - a.discount,
@@ -336,27 +318,6 @@ function matchingWatches() {
   return catalog.filter(item => tiers[filters.tier].matches(item) && matchesOtherFilters(item))
     .sort((a, b) => Number(b.verified) - Number(a.verified) || compare[filters.sort](a, b) || a.model.localeCompare(b.model));
 }
-
-function showProgress(total, visible) {
-  $('#load-area').hidden = total === 0;
-  $('#page-count').textContent = 'Showing ' + number.format(visible) + ' of ' + number.format(total) + (total === 1 ? ' watch' : ' watches');
-  const remaining = total - visible;
-  $('#load-more').hidden = remaining <= 0;
-  $('#load-more').textContent = 'Load ' + Math.min(size, remaining) + ' More';
-}
-
-$('#load-more').addEventListener('click', () => {
-  const matches = matchingWatches();
-  const previous = products.children.length;
-  const more = matches.slice(previous, previous + size).map(dealCard);
-  if (!more.length) return;
-  products.append(...more);
-  filters.batches += 1;
-  writeUrl();
-  showProgress(matches.length, previous + more.length);
-  const firstLink = more[0].querySelector('a[href]');
-  if (firstLink) firstLink.focus({ preventScroll: true });
-});
 
 function drawSkeletons() {
   const placeholders = Array.from({ length: 8 }, () => {
@@ -380,17 +341,10 @@ function render() {
     return;
   }
   const shown = matchingWatches();
-  const maxBatches = Math.max(1, Math.ceil(shown.length / size));
-  if (phase === 'ready' && filters.batches > maxBatches) {
-    filters.batches = maxBatches;
-    writeUrl();
-  }
-  const visible = shown.slice(0, filters.batches * size);
-  products.replaceChildren(...visible.map(dealCard));
+  products.replaceChildren(...shown.map(dealCard));
   products.setAttribute('aria-busy', 'false');
   $('#result-count').textContent = number.format(shown.length) +
     (shown.length && shown.every(item => item.verified) ? ' verified ' : ' ') + (shown.length === 1 ? 'watch' : 'watches');
-  showProgress(shown.length, visible.length);
 
   const empty = $('#empty');
   const hasFilters = filters.tier !== 'all' || filters.categories.size || filters.brand || filters.search;
@@ -446,14 +400,6 @@ async function refresh() {
 search.addEventListener('input', () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => change(() => { filters.search = search.value.trim(); }, { push: false }), 100);
-});
-coinChoice.addEventListener('change', () => {
-  coinValue = Number(coinChoice.value);
-  try { localStorage.setItem('watch-edit-coin-value', coinChoice.value); } catch { /* Keep this visit's selection. */ }
-  spotlight();
-  filters.batches = 1;
-  writeUrl();
-  render();
 });
 $('#back-top').addEventListener('click', jumpToCollection);
 new IntersectionObserver(([entry]) => {
