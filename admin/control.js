@@ -9,9 +9,19 @@ const form = document.querySelector('#settings');
 const tabs = [...document.querySelectorAll('[role=tab]')];
 const primary = document.querySelector('#primary-provider');
 const convert = document.querySelector('#convert');
+const replace = document.querySelector('#replace');
+const singleConvert = document.querySelector('#single-convert');
+const singleUrl = document.querySelector('#single-url');
+const singleResult = document.querySelector('#single-result');
 const checkIssue = document.querySelector('#check-issue');
 const affiliateStatus = document.querySelector('#affiliate-status');
 let revision;
+const credentials = {
+  'DealLoot API': 'X-API-Key',
+  Sankmo: 'Session token or Cookie header',
+  ExtraPe: 'accessToken or Cookie header',
+  EarnKaro: 'API token',
+};
 
 function selectTab(tab, focus = false) {
   for (const item of tabs) {
@@ -60,7 +70,7 @@ function providerRow(name, existing) {
   checkLabel.className = 'checkbox';
   checkLabel.append(toggle, name);
   const tokenLabel = document.createElement('label');
-  tokenLabel.textContent = name + ' token';
+  tokenLabel.textContent = credentials[name];
   const token = document.createElement('input');
   token.type = 'password';
   token.autocomplete = 'off';
@@ -90,11 +100,15 @@ function updatePrimary(preferred) {
 function showStatus(settings) {
   const check = settings.running ? settings.progress : settings.lastRun;
   const state = settings.running ? 'Checking' : settings.paused ? 'Paused' : (settings.lastRun.status || 'Ready');
-  const timestamp = value => value ? new Date(value).toLocaleString() : 'Pending';
+  const timestamp = value => value ? new Date(value).toLocaleString('en-IN', {
+    dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Asia/Kolkata',
+  }) + ' IST' : 'Pending';
   stats.replaceChildren();
   for (const [label, value] of Object.entries({
     Status: state, Checked: (check.checked ?? 0) + ' / ' + settings.total, 'Eligible offers': check.eligible ?? 0,
-    'Check errors': check.errors ?? 0, 'Last checked': timestamp(settings.lastCheckedAt),
+    'Check errors': check.errors ?? 0, 'Last check finished': timestamp(settings.lastRun.finishedAt || settings.lastCheckedAt),
+    'Last offer update': timestamp(settings.lastCheckedAt),
+    'Next check due': settings.paused ? 'Paused' : timestamp(settings.nextEligibleAt),
   })) {
     const term = document.createElement('dt');
     const details = document.createElement('dd');
@@ -108,16 +122,24 @@ function showStatus(settings) {
   checkIssue.hidden = !settings.checkIssue;
   checkIssue.textContent = settings.checkIssue || '';
   const links = settings.affiliate;
-  const linkCount = links.converted + ' of ' + settings.total + ' links verified';
+  const linkCount = links.converted + ' of ' + settings.total + ' affiliate links live';
+  const progress = links.total ? ' · ' + (links.checked ?? 0) + '/' + links.total + ' checked · ' +
+    (links.replaced ?? 0) + ' replaced · ' + (links.failed ?? 0) + ' failed' : '';
   const blocked = links.unavailable?.length ? '. Unavailable this run: ' + links.unavailable.join(', ') : '';
   affiliateStatus.textContent = !settings.providers.length ? 'Save a network to begin conversion.' :
-    (settings.affiliateRunning ? 'Converting · ' : '') + linkCount + blocked + (links.issue ? '. ' + links.issue : '');
-  convert.disabled = !settings.storageReady || !settings.providers.length || settings.affiliateRunning || links.converted === settings.total;
+    (settings.affiliateRunning ? 'Converting · ' : '') + linkCount + progress + blocked +
+    (links.finishedAt ? ' · Last run ' + timestamp(links.finishedAt) : '') + (links.issue ? '. ' + links.issue : '');
+  const blockedAction = !settings.storageReady || !settings.providers.length || settings.affiliateRunning;
+  convert.disabled = blockedAction || links.current === settings.total;
+  replace.disabled = blockedAction;
+  singleConvert.disabled = blockedAction;
 }
 
 function populate(settings) {
   revision = settings.revision;
-  document.querySelector('#interval').value = settings.intervalHours;
+  document.querySelector('#interval').value = settings.intervalMinutes;
+  document.querySelector('#conversion-interval').value = settings.conversionMinutes;
+  document.querySelector('#conversion-enabled').checked = settings.conversionEnabled;
   document.querySelector('#pin').value = settings.pincode;
   document.querySelector('#pause').checked = settings.paused;
   document.querySelector('#show-unverified').checked = settings.showUnverified;
@@ -125,7 +147,7 @@ function populate(settings) {
   settings.accounts.forEach(accountRow);
   document.querySelector('#migration').hidden = !settings.environmentAccounts || settings.accounts.length === 0;
   providers.replaceChildren();
-  ['Sankmo', 'ExtraPe', 'EarnKaro'].forEach(name => providerRow(name, settings.providers.includes(name)));
+  Object.keys(credentials).forEach(name => providerRow(name, settings.providers.includes(name)));
   updatePrimary(settings.primaryProvider);
   save.disabled = !settings.storageReady;
   notice.textContent = settings.storageReady ? '' : settings.checkIssue || 'Connect persistent storage in Render to save settings.';
@@ -140,7 +162,7 @@ document.querySelector('#add').addEventListener('click', () => {
 
 form.addEventListener('submit', async event => {
   event.preventDefault();
-  const invalid = form.querySelector('input:invalid,textarea:invalid,select:invalid');
+  const invalid = [...form.querySelectorAll('input:invalid,textarea:invalid,select:invalid')].find(input => input !== singleUrl);
   if (invalid) {
     const tab = tabs.find(item => item.getAttribute('aria-controls') === invalid.closest('[role=tabpanel]')?.id);
     if (tab) selectTab(tab);
@@ -149,7 +171,9 @@ form.addEventListener('submit', async event => {
   }
   save.disabled = true;
   const body = {
-    revision, intervalHours: Number(document.querySelector('#interval').value), pincode: document.querySelector('#pin').value.trim(),
+    revision, intervalMinutes: Number(document.querySelector('#interval').value), pincode: document.querySelector('#pin').value.trim(),
+    conversionMinutes: Number(document.querySelector('#conversion-interval').value),
+    conversionEnabled: document.querySelector('#conversion-enabled').checked,
     paused: document.querySelector('#pause').checked, primaryProvider: primary.value || null,
     showUnverified: document.querySelector('#show-unverified').checked,
     accounts: [...accounts.children].map(row => ({
@@ -168,15 +192,41 @@ form.addEventListener('submit', async event => {
   }
 });
 
-convert.addEventListener('click', async () => {
-  convert.disabled = true;
+async function startConversion(mode) {
+  convert.disabled = replace.disabled = singleConvert.disabled = true;
   try {
-    const result = await request('affiliate', {method: 'POST'});
-    notice.textContent = result.status === 'already_converted' ? 'All catalog links are verified.' : 'Catalog conversion started.';
+    const result = await request('affiliate', {method: 'POST', body: JSON.stringify({
+      mode, primaryOnly: document.querySelector('#primary-only').checked,
+    })});
+    notice.textContent = result.status === 'already_converted' ? 'All catalog links are current.' : 'Catalog conversion is running.';
     showStatus(await request('settings'));
   } catch (error) {
     notice.textContent = error.message;
-    convert.disabled = false;
+    request('settings').then(showStatus).catch(() => {});
+  }
+}
+convert.addEventListener('click', () => startConversion('pending'));
+replace.addEventListener('click', () => startConversion('all'));
+singleConvert.addEventListener('click', async () => {
+  if (!singleUrl.value.trim() || !singleUrl.reportValidity()) {
+    singleUrl.focus();
+    return;
+  }
+  convert.disabled = replace.disabled = singleConvert.disabled = true;
+  singleResult.hidden = false;
+  singleResult.textContent = 'Resolving and converting the link…';
+  try {
+    const result = await request('affiliate', {method: 'POST', body: JSON.stringify({mode: 'single', source: singleUrl.value.trim()})});
+    const link = document.createElement('a');
+    link.textContent = result.url;
+    link.href = result.url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    singleResult.replaceChildren('Saved using ' + result.provider + '. Clean source: ' + result.source + '. New link: ', link);
+  } catch (error) {
+    singleResult.textContent = error.message;
+  } finally {
+    request('settings').then(showStatus).catch(() => {});
   }
 });
 

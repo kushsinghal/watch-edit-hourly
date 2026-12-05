@@ -11,7 +11,7 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import FastAPI, Request
@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 
 from lib.accounts import AccountPool, AccountSettingsError, load_accounts
 from lib.admin import install_admin
-from lib.affiliate import convert, valid_short_link
+from lib.affiliate import convert, normal_link, resolve_product, valid_short_link
 from lib.flipkart import AuthenticationRequired, CheckUnavailable, check
 from lib.settings import Store, StorageError
 
@@ -55,7 +55,7 @@ def catalog_row(candidate):
         "image": catalog_image(candidate.get("image")),
         "gallery": [image for value in candidate.get("gallery", [])[:8] if (image := catalog_image(value))],
         "specs": candidate.get("specs", {}),
-        "url": "https://www.flipkart.com/product/p/itme?" + urlencode({"pid": pid, "lid": lid}),
+        "url": normal_link(pid, lid),
         "offerStatus": "unverified", "price": None, "mrp": None, "coins": None,
         "pct": None, "verifiedAt": None, "seller": None,
     }
@@ -96,9 +96,12 @@ class Collection:
         self.store = Store()
         self.storage_error = None
         self.link_task = None
+        self.single_conversion = asyncio.Lock()
         self.link_report = {}
         self.links = {}
+        self.link_versions = {}
         self.link_revision = None
+        self.last_link_started = None
 
     def accounts(self):
         if "accounts" in self.settings:
@@ -106,7 +109,10 @@ class Collection:
         return load_accounts()
 
     def interval(self):
-        return self.settings.get("intervalHours", 1) * 3600
+        return self.settings.get("intervalMinutes", self.settings.get("intervalHours", 1) * 60) * 60
+
+    def conversion_interval(self):
+        return self.settings.get("conversionMinutes", 60) * 60
 
     async def restore(self):
         if not self.store.available:
@@ -128,9 +134,10 @@ class Collection:
         revision = self.settings.get("affiliateRevision")
         try:
             stored = await self.store.exchange("links") or {}
-            if stored.get("revision") == revision:
-                self.links = {lid: url for lid, url in stored.get("links", {}).items() if valid_short_link(url)}
-                self.link_report = stored.get("report", {})
+            self.links = {lid: url for lid, url in stored.get("links", {}).items() if valid_short_link(url)}
+            self.link_versions = stored.get("versions", {lid: stored.get("revision") for lid in self.links})
+            self.link_report = stored.get("report", {})
+            self.last_link_started = stored.get("lastStarted")
         except StorageError:
             logger.warning("Could not restore affiliate links")
         self.link_revision = revision
@@ -138,6 +145,7 @@ class Collection:
             for item in self.items:
                 if item.get("affiliateRevision") == revision and valid_short_link(item.get("affiliateUrl")):
                     self.links.setdefault(item["id"], item["affiliateUrl"])
+                    self.link_versions.setdefault(item["id"], revision)
 
     def check_issue(self):
         if self.storage_error:
@@ -213,6 +221,7 @@ class Collection:
         finally:
             self.report = {"status": status, "checked": completed, "errors": errors,
                            "eligible": len(offers),
+                           "finishedAt": datetime.now(timezone.utc).isoformat(),
                            "seconds": round(time.monotonic() - started, 1)}
         # Publish one complete snapshot. Failed or unchecked offers disappear from the collection.
         self.items = sorted(offers, key=lambda item: (-item["pct"], item["price"], item["id"]))
@@ -225,27 +234,76 @@ class Collection:
                 logger.warning("Could not persist watch snapshot")
         logger.info("Watch refresh %s", json.dumps(self.report))
         if completed and self.settings.get("providers") and self.store.available:
-            self.start_links()
+            self.start_links(scheduled=True)
 
     def current_links(self):
-        if self.settings.get("providers") and self.link_revision == self.settings.get("affiliateRevision"):
+        if self.settings.get("providers"):
             return self.links
         return {}
 
-    def start_links(self):
-        if self.link_task and not self.link_task.done():
+    def start_links(self, *, force=False, scheduled=False, primary_only=False):
+        if self.storage_error or not self.store.available or not self.settings.get("providers"):
+            return "not_configured"
+        if self.single_conversion.locked() or (self.link_task and not self.link_task.done()):
             return "running"
+        if scheduled and not self.settings.get("conversionEnabled", True):
+            return "paused"
         revision = self.settings.get("affiliateRevision")
-        if self.link_revision != revision:
-            self.links, self.link_report, self.link_revision = {}, {}, revision
-        candidates = [row for candidate in WATCHES if (row := catalog_row(candidate)) and row["id"] not in self.links]
+        if (scheduled and self.link_revision == revision and self.last_link_started is not None
+                and time.time() < self.last_link_started + self.conversion_interval()):
+            return "waiting_for_schedule"
+        candidates = [row for candidate in WATCHES if (row := catalog_row(candidate))
+                      and (force or row["id"] not in self.links or self.link_versions.get(row["id"]) != revision)]
         if not candidates:
             return "already_converted"
-        self.link_task = asyncio.create_task(self.convert_links(candidates, revision, self.settings["providers"]))
+        self.link_revision = revision
+        self.last_link_started = time.time()
+        providers = self.settings["providers"]
+        if primary_only:
+            name = next(iter(providers))
+            providers = {name: providers[name]}
+        self.link_task = asyncio.create_task(self.convert_links(candidates, revision, providers, force))
         return "started"
 
-    async def convert_links(self, candidates, revision, providers):
-        self.link_report = {"status": "running", "failed": 0, "unavailable": []}
+    async def save_links(self, revision):
+        await self.store.exchange("links", {"revision": revision, "links": self.links, "versions": self.link_versions,
+                                          "report": self.link_report, "lastStarted": self.last_link_started})
+
+    async def replace_link(self, source):
+        if self.single_conversion.locked() or (self.link_task and not self.link_task.done()):
+            raise ValueError("Wait for the current conversion to finish.")
+        async with self.single_conversion:
+            revision = self.settings.get("affiliateRevision")
+            async with (asyncio.timeout(25), httpx.AsyncClient(timeout=6, follow_redirects=False, trust_env=False) as client):
+                identity = await resolve_product(client, source)
+                if not identity:
+                    raise ValueError("Enter a Flipkart product URL or supported affiliate link for an exact seller listing.")
+                pid, lid, _ = identity
+                if not any(row["listingId"] == lid for row in WATCHES):
+                    raise ValueError("That exact seller listing is outside the Watch Edit catalog.")
+                clean = normal_link(pid, lid)
+                for provider, token in self.settings.get("providers", {}).items():
+                    try:
+                        link = await convert(client, provider, token, clean, pid, lid)
+                    except (httpx.HTTPError, ValueError, AttributeError):
+                        continue
+                    if not link:
+                        continue
+                    async with self.lock:
+                        if revision != self.settings.get("affiliateRevision"):
+                            raise ValueError("Converter settings changed. Try the link again.")
+                        links = {**self.links, lid: link}
+                        versions = {**self.link_versions, lid: revision}
+                        await self.store.exchange("links", {"revision": revision, "links": links, "versions": versions,
+                                                  "report": self.link_report, "lastStarted": self.last_link_started})
+                        self.links, self.link_versions = links, versions
+                    return {"source": clean, "url": link, "provider": provider}
+                raise ValueError("The active converters did not return a verified link for that seller listing.")
+
+    async def convert_links(self, candidates, revision, providers, force):
+        self.link_report = {"status": "running", "mode": "replace_all" if force else "fill_pending",
+                            "total": len(candidates), "checked": 0, "replaced": 0, "failed": 0, "unavailable": [],
+                            "startedAt": datetime.now(timezone.utc).isoformat()}
         unavailable = self.link_report["unavailable"]
         next_request = time.monotonic()
         try:
@@ -264,8 +322,13 @@ class Collection:
                         next_request = time.monotonic() + 1.05
                         try:
                             link = await convert(client, provider, token, row["url"], row["productId"], row["id"])
+                            if revision != self.settings.get("affiliateRevision"):
+                                self.link_report["status"] = "settings_changed"
+                                return
                             if link:
                                 self.links[row["id"]] = link
+                                self.link_versions[row["id"]] = revision
+                                self.link_report["replaced"] += 1
                                 break
                         except httpx.HTTPStatusError as exc:
                             if exc.response.status_code in (401, 403, 429):
@@ -274,12 +337,19 @@ class Collection:
                             pass
                     else:
                         self.link_report["failed"] += 1
+                    self.link_report["checked"] += 1
+                    if self.link_report["checked"] % 25 == 0:
+                        await self.save_links(revision)
             self.link_report["status"] = "partial" if unavailable or self.link_report["failed"] else "complete"
         except TimeoutError:
             self.link_report["status"] = "partial"
+        except StorageError as exc:
+            self.link_report["status"] = "storage_error"
+            self.link_report["issue"] = str(exc)
         if revision == self.settings.get("affiliateRevision"):
+            self.link_report["finishedAt"] = datetime.now(timezone.utc).isoformat()
             try:
-                await self.store.exchange("links", {"revision": revision, "links": self.links, "report": self.link_report})
+                await self.save_links(revision)
             except StorageError as exc:
                 self.link_report["status"] = "storage_error"
                 self.link_report["issue"] = str(exc)
@@ -302,6 +372,7 @@ class Collection:
                     image for value in offer.get("gallery", [])[:8] if (image := catalog_image(value))
                 ]))
                 row["specs"] = {**row["specs"], **offer.get("specs", {})}
+            row["directUrl"] = row["url"]
             row["url"] = links.get(row["id"])
             row["affiliate"] = bool(row["url"])
             items.append(row)
@@ -374,6 +445,13 @@ async def refresh_status(request: Request):
     if not authorized(request):
         return JSONResponse({"error": "Unauthorized"}, status_code=401)
     return {"running": bool(collection.task and not collection.task.done()), "lastRun": collection.report}
+
+
+@app.post("/api/affiliate-refresh")
+async def affiliate_refresh(request: Request):
+    if not authorized(request):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    return JSONResponse({"status": collection.start_links(scheduled=True)}, status_code=202)
 
 
 install_admin(app, lambda: collection, ROOT / "admin", len(WATCHES))

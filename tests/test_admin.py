@@ -3,13 +3,13 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, PropertyMock, patch
 
 import httpx
 from cryptography.fernet import Fernet
 
 import app as server
-from lib.affiliate import verify
+from lib.affiliate import convert, normal_link, token_for, verify
 
 
 class AdminTests(unittest.IsolatedAsyncioTestCase):
@@ -63,6 +63,52 @@ class AdminTests(unittest.IsolatedAsyncioTestCase):
             store = server.Store()
             await store.exchange("settings", {"pincode": "110001"})
             self.assertEqual(await store.exchange("settings"), {"pincode": "110001"})
+
+    async def test_dealloot_api_key_conversion_checks_exact_destination(self):
+        pid, lid = "WAT1234567890123", "LSTWAT1234567890123A"
+        source = normal_link(pid, lid)
+        def reply(request):
+            if request.url.host == "dealloot.onrender.com":
+                self.assertEqual(request.headers["X-API-Key"], "fixture-api-key")
+                self.assertIn(source.encode(), request.content)
+                return httpx.Response(200, json={"shortUrl": "https://fkrt.site/owner"})
+            self.assertEqual(request.url.host, "fkrt.site")
+            return httpx.Response(302, headers={"Location": source + "&affid=owner"})
+        self.assertEqual(token_for("Sankmo", "Cookie: id=other; accessToken=fixture-session; safe=yes"), "fixture-session")
+        async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+            self.assertEqual(await convert(client, "DealLoot API", "fixture-api-key", source, pid, lid), "https://fkrt.site/owner")
+
+    async def test_replace_all_keeps_existing_links_on_failed_conversion(self):
+        collection = server.Collection()
+        item = server.WATCHES[0]
+        lid = item["listingId"]
+        collection.settings = {"providers": {"Sankmo": "fixture-session", "ExtraPe": "fixture-access"}, "affiliateRevision": "new"}
+        collection.links[lid] = "https://fkrt.site/old"
+        collection.link_versions[lid] = "old"
+        with (patch.object(server, "WATCHES", [item]), patch.object(server.Store, "available", new_callable=PropertyMock, return_value=True),
+              patch.object(collection.store, "exchange", new=AsyncMock()),
+              patch.object(server, "convert", new=AsyncMock(return_value=None)) as converter):
+            self.assertEqual(collection.start_links(force=True, primary_only=True), "started")
+            await collection.link_task
+            converter.assert_awaited_once()
+            self.assertEqual(converter.call_args.args[1:4], ("Sankmo", "fixture-session", normal_link(item["productId"], lid)))
+            self.assertEqual(collection.current_links()[lid], "https://fkrt.site/old")
+            self.assertEqual(collection.link_report["failed"], 1)
+            self.assertEqual(collection.start_links(scheduled=True), "waiting_for_schedule")
+
+    async def test_single_replacement_strips_existing_tracking_before_conversion(self):
+        collection = server.Collection()
+        item = server.WATCHES[0]
+        pid, lid = item["productId"], item["listingId"]
+        clean = normal_link(pid, lid)
+        collection.settings = {"providers": {"Sankmo": "fixture-session"}, "affiliateRevision": "new"}
+        with (patch.object(collection.store, "exchange", new=AsyncMock()) as saved,
+              patch.object(server, "convert", new=AsyncMock(return_value="https://fkrt.site/ours")) as converter):
+            result = await collection.replace_link(clean + "&affid=old&affExtParam1=old")
+            self.assertEqual(result["source"], clean)
+            self.assertEqual(converter.call_args.args[3], clean)
+            self.assertEqual(collection.current_links()[lid], "https://fkrt.site/ours")
+            self.assertEqual(saved.call_args.args[1]["versions"][lid], "new")
 
     async def test_affiliate_redirect_keeps_exact_listing(self):
         pid, lid = "WAT1234567890123", "LSTWAT1234567890123A"

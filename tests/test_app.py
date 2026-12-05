@@ -43,7 +43,8 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
             missing = await self.client.post("/api/refresh")
             wrong = await self.client.post("/api/refresh", headers={"Authorization": "Bearer wrong"})
             status = await self.client.get("/api/refresh")
-            self.assertEqual([missing.status_code, wrong.status_code, status.status_code], [401, 401, 401])
+            affiliate = await self.client.post("/api/affiliate-refresh")
+            self.assertEqual([missing.status_code, wrong.status_code, status.status_code, affiliate.status_code], [401] * 4)
             start.assert_not_awaited()
 
     async def test_overlapping_authenticated_triggers_run_once_per_hour(self):
@@ -123,6 +124,7 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row["productId"], candidate["productId"])
         self.assertEqual(row["id"], candidate["listingId"])
         self.assertIsNone(row["url"])
+        self.assertEqual(row["directUrl"], server.normal_link(candidate["productId"], candidate["listingId"]))
         self.assertNotIn("attacker", row["image"])
 
     async def test_verified_affiliate_links_are_independent_of_offer_expiry(self):
@@ -136,7 +138,7 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(row["price"])
         self.collection.settings["affiliateRevision"] = "changed"
         payload = (await self.client.get("/api/deals")).json()
-        self.assertIsNone(next(item for item in payload["items"] if item["id"] == lid)["url"])
+        self.assertEqual(next(item for item in payload["items"] if item["id"] == lid)["url"], "https://fkrt.site/owner-link")
 
     async def test_catalog_brand_prefers_watch_title_over_incorrect_source_brand(self):
         payload = (await self.client.get("/api/deals")).json()

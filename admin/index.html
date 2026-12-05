@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Control Room · The Watch Edit</title>
-  <link rel="stylesheet" href="/admin/control.css?v=2">
-  <script src="/admin/control.js?v=3" defer></script>
+  <link rel="stylesheet" href="/admin/control.css?v=3">
+  <script src="/admin/control.js?v=4" defer></script>
 </head>
 <body>
   <header><div class="frame"><strong>The Watch Edit</strong><a href="/">View storefront</a></div></header>
@@ -27,11 +27,11 @@
       <section aria-labelledby="schedule-title">
         <h2 id="schedule-title">Schedule</h2>
         <div class="schedule">
-          <label>Hours between checks <input id="interval" type="number" min="1" max="24" required></label>
+          <label>Minutes between checks <input id="interval" type="number" min="15" max="1440" step="15" required></label>
           <label>Delivery PIN <input id="pin" inputmode="numeric" pattern="[1-9][0-9]{5}" required></label>
           <label class="checkbox"><input id="pause" type="checkbox"> Pause scheduled checks</label>
         </div>
-        <p class="help">The hourly trigger starts each due check. Use Check now to run one immediately.</p>
+        <p class="help">The external schedule checks for due jobs every 15 minutes. Use Check now to start a catalog check immediately.</p>
       </section>
       <section aria-labelledby="accounts-title">
         <div class="section-head"><h2 id="accounts-title">Flipkart accounts</h2><button id="add" type="button" class="secondary">Add account</button></div>
@@ -47,11 +47,27 @@
     </div>
     <div id="affiliate-panel" role="tabpanel" aria-labelledby="affiliate-tab" hidden>
       <section aria-labelledby="affiliate-title">
-        <div class="section-head"><h2 id="affiliate-title">Affiliate conversion</h2><button id="convert" type="button" disabled>Convert catalog links</button></div>
+        <div class="section-head"><h2 id="affiliate-title">Affiliate conversion</h2></div>
         <p id="affiliate-status" class="help" role="status"></p>
-        <p class="help">Enable your networks and save their credentials. The primary network runs first, then the remaining enabled networks. A link goes live after it resolves to the exact Flipkart seller listing.</p>
+        <div class="conversion-actions">
+          <button id="convert" type="button" disabled>Convert pending links</button>
+          <button id="replace" type="button" class="secondary" disabled>Replace all links now</button>
+        </div>
+        <label class="checkbox"><input type="checkbox" id="primary-only" checked> Use only the primary converter when replacing all links</label>
+        <p class="help">Bulk conversion starts from the clean Flipkart URL for each seller listing. A verified replacement takes effect as it’s found. If conversion fails, the existing shopping link stays in use.</p>
+        <div class="schedule">
+          <label>Minutes between conversion runs <input id="conversion-interval" type="number" min="15" max="1440" step="15" required></label>
+          <label class="checkbox"><input id="conversion-enabled" type="checkbox"> Convert pending and outdated links on schedule</label>
+        </div>
         <label class="primary-provider">Primary converter <select id="primary-provider" aria-label="Primary converter"></select></label>
         <div id="providers" class="providers"></div>
+      </section>
+      <section aria-labelledby="single-title">
+        <h2 id="single-title">Replace one watch link</h2>
+        <p class="help">Paste a Flipkart product URL or an existing affiliate link for a watch in this collection. Watch Edit strips the old tracking and verifies the new link before saving it.</p>
+        <label>Existing link <input id="single-url" type="url" maxlength="4096" placeholder="https://…" autocomplete="off"></label>
+        <button id="single-convert" type="button" disabled>Convert and replace</button>
+        <p id="single-result" class="help" role="status" hidden></p>
       </section>
     </div>
       <div class="save"><button id="save" disabled>Save settings</button></div>

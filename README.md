@@ -27,12 +27,14 @@ Flipkart cookies and full Copy as cURL requests in the control room. Existing
 environment accounts migrate to encrypted storage on the first settings save.
 Cookies,
 proxies and affiliate tokens are write-only. You can add, replace or remove
-accounts, select a PIN and an interval of 1 to 24 hours, pause scheduled runs,
-or start a manual check. The external trigger runs hourly and starts a check
-when due. Use Affiliate Setup to add your Sankmo, ExtraPe, and EarnKaro credentials,
-choose a primary provider, and convert catalog links. Enabled networks act as
-fallbacks. The storefront only uses verified affiliate links. Conversion runs
-separately from price and reward checks.
+accounts, select a PIN and a check interval of 15 to 1,440 minutes, pause
+scheduled runs, or start a manual check. The external trigger checks for due jobs
+every 15 minutes. Use Affiliate Setup to add your DealLoot API key, Sankmo session,
+ExtraPe access token or EarnKaro API token. Choose a primary provider and optional
+fallbacks. Convert pending links on a separate schedule, replace all links now,
+or replace one from an existing Flipkart or affiliate URL. Conversion starts
+with the clean, exact listing. Shoppers open the regular Flipkart URL until a
+verified affiliate link is ready.
 
 Use the free web service in `render.yaml`. Keep one worker because the catalog and hourly lock live in that process. Page visits read the saved snapshot. The service accepts checks only through `POST /api/refresh` with `Authorization: Bearer <REFRESH_SECRET>`.
 
@@ -59,7 +61,7 @@ Escape any double quotes and backslashes as required by JSON. The legacy `FK_COO
 
 The service shares each hourly pass across these accounts, makes at most two requests concurrently, limits each account to one active request and spaces all request starts by one second. An expired account is disabled for the pass and the candidate can use another configured account. All expired accounts or five upstream errors stop the pass. Sessions still need renewal after they expire. A fresh offer snapshot replaces the previous one after the pass finishes. Offer values expire after 75 minutes while the browsable watch models remain.
 
-Configure repository Actions secrets `WATCH_SITE_URL` and `WATCH_REFRESH_SECRET`. The included workflow calls the service hourly at minute 17 UTC (minute 47 IST) and supports a manual run. GitHub scheduled jobs can be delayed. Inactive public repositories can have their schedule disabled by GitHub after 60 days.
+Configure repository Actions secrets `WATCH_SITE_URL` and `WATCH_REFRESH_SECRET`. The included workflow checks for due jobs every 15 minutes and supports a manual run. GitHub scheduled jobs can be delayed. Inactive public repositories can have their schedule disabled by GitHub after 60 days.
 
 To keep the free Render service warm between hourly scans, configure an external HTTP monitor to send a GET every 10 minutes to `https://watch-edit-hourly.onrender.com/api/health`. It needs no authentication and does not start a watch check. Keep the GitHub workflow as the hourly scan trigger. Render counts warm runtime toward the workspace's free instance hours.
 

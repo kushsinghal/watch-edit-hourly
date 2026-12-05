@@ -74,7 +74,6 @@ a { color: inherit; }
 .tier-50, .tier-90 { color: var(--gold); }
 .tier-50[aria-pressed=true], .tier-90[aria-pressed=true] { background: var(--champagne); border-color: #b9965b; }
 .tier-all[aria-pressed=true] { background: #292a25; border-color: #292a25; color: white; }
-.tier small { grid-column: 1 / -1; font-size: .68rem; font-weight: 600; }
 .tier-count { background: #00000008; padding: 1px 4px; border-radius: 4px; font-size: .69rem; }
 .tier-all[aria-pressed=true] .tier-count { background: #ffffff19; }
 .discovery-tools { flex: 1; justify-content: end; min-width: 0; }
@@ -106,7 +105,9 @@ a { color: inherit; }
 
 .products { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .deal, .placeholder { min-width: 0; display: flex; flex-direction: column; border: 1px solid var(--line); background: white; overflow: hidden; }
-.deal { transition: border .2s, box-shadow .2s; }
+.deal { position: relative; transition: border .2s, box-shadow .2s; }
+.spotlight { position: relative; }
+.deal.linked .retailer::after, .spotlight.linked #spotlight-link::after { content: ""; position: absolute; inset: 0; }
 .deal:hover { border-color: #a8b8ab; box-shadow: 0 8px 24px #26281c12; }
 .deal-photo, .placeholder-photo { aspect-ratio: 1.25; position: relative; display: grid; place-items: center; overflow: hidden; background: #fff; border-bottom: 1px solid #eeeae1; }
 .deal-photo img { position: absolute; top: 14%; width: 80%; height: 77%; object-fit: contain; transition: transform .25s; }

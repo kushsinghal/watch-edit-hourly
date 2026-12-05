@@ -1,4 +1,4 @@
-"""External hourly trigger. Run from GitHub Actions, independently of the web host."""
+"""Poll Watch Edit for due jobs from GitHub Actions."""
 
 import json
 import os
@@ -22,6 +22,13 @@ def request(path, method="GET"):
 for attempt in range(4):
     try:
         health = request("/api/health")
+        # Keep the trigger compatible with older revisions during a deployment.
+        try:
+            affiliate = request("/api/affiliate-refresh", "POST")
+            print("Affiliate conversion:", affiliate["status"])
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                raise
         if not health.get("configured"):
             print("Hourly checker is waiting for its dedicated Flipkart account settings.")
             raise SystemExit(0)

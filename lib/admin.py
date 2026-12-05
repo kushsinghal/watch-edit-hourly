@@ -11,6 +11,7 @@ import time
 from datetime import datetime, timezone
 from uuid import uuid4
 
+import httpx
 from fastapi import Request
 from fastapi.responses import FileResponse, JSONResponse
 
@@ -71,7 +72,9 @@ def status_for(collection, count):
     return {
         "accounts": accounts, "providers": list(settings.get("providers", {})), "revision": settings.get("revision"),
         "pincode": settings.get("pincode", os.getenv("CHECK_PINCODE", "110001")),
-        "intervalHours": settings.get("intervalHours", 1), "paused": settings.get("paused", False),
+        "intervalHours": settings.get("intervalHours", 1), "intervalMinutes": collection.interval() // 60,
+        "conversionMinutes": collection.conversion_interval() // 60, "conversionEnabled": settings.get("conversionEnabled", True),
+        "paused": settings.get("paused", False),
         "showUnverified": settings.get("showUnverified") is True,
         "storageReady": collection.store.available and not collection.storage_error,
         "checkIssue": collection.check_issue(),
@@ -79,20 +82,28 @@ def status_for(collection, count):
         "lastRun": collection.report, "lastCheckedAt": collection.updated_at, "nextEligibleAt": next_check,
         "total": count, "environmentAccounts": "accounts" not in settings,
         "primaryProvider": next(iter(settings.get("providers", {})), None),
-        "affiliate": {**collection.link_report, "converted": len(collection.current_links())},
-        "affiliateRunning": bool(collection.link_task and not collection.link_task.done()),
+        "affiliate": {**collection.link_report, "converted": len(collection.current_links()),
+                      "current": sum(collection.link_versions.get(lid) == settings.get("affiliateRevision")
+                                     for lid in collection.current_links())},
+        "affiliateRunning": collection.single_conversion.locked() or bool(collection.link_task and not collection.link_task.done()),
     }
 
 
 def updated_settings(body, collection):
     pincode = body.get("pincode")
-    hours = body.get("intervalHours")
+    minutes = body.get("intervalMinutes")
+    if minutes is None and type(body.get("intervalHours")) is int:
+        minutes = body["intervalHours"] * 60
+    conversion_minutes = body.get("conversionMinutes", collection.conversion_interval() // 60)
+    conversion_enabled = body.get("conversionEnabled", collection.settings.get("conversionEnabled", True))
     paused = body.get("paused")
     show_unverified = body.get("showUnverified", collection.settings.get("showUnverified", False))
     if not isinstance(pincode, str) or not re.fullmatch(r"[1-9][0-9]{5}", pincode):
         raise ValueError("Enter a six-digit delivery PIN")
-    if type(hours) is not int or not 1 <= hours <= 24 or type(paused) is not bool:
-        raise ValueError("Choose a scan interval from 1 to 24 hours")
+    if any(type(value) is not int or not 15 <= value <= 1440 or value % 15 for value in (minutes, conversion_minutes)):
+        raise ValueError("Choose intervals from 15 to 1,440 minutes in 15-minute steps")
+    if type(paused) is not bool or type(conversion_enabled) is not bool:
+        raise ValueError("Choose whether scheduled checks and conversion are enabled")
     if type(show_unverified) is not bool:
         raise ValueError("Choose whether the storefront shows unverified watches")
     rows = body.get("accounts")
@@ -130,7 +141,8 @@ def updated_settings(body, collection):
         providers = {primary: providers[primary], **providers}
     return {
         "accounts": [{"label": a.label, "cookie": a.cookie, "proxy": a.proxy} for a in accounts],
-        "providers": providers, "pincode": pincode, "intervalHours": hours, "paused": paused,
+        "providers": providers, "pincode": pincode, "intervalMinutes": minutes,
+        "conversionMinutes": conversion_minutes, "conversionEnabled": conversion_enabled, "paused": paused,
         "showUnverified": show_unverified,
         "revision": uuid4().hex, "affiliateRevision": collection.settings.get("affiliateRevision")
         if list(before_providers.items()) == list(providers.items()) else uuid4().hex,
@@ -222,4 +234,25 @@ def install_admin(app, get_collection, assets, count):
         collection = get_collection()
         if collection.storage_error or not collection.store.available or not collection.settings.get("providers"):
             return error("Save at least one affiliate converter before converting links.", 503)
-        return JSONResponse({"status": collection.start_links()}, status_code=202, headers=NO_CACHE)
+        raw = await request.body()
+        if not raw:
+            return JSONResponse({"status": collection.start_links()}, status_code=202, headers=NO_CACHE)
+        if len(raw) > 8192:
+            return error("Conversion request is too large.", 413)
+        try:
+            data = json.loads(raw)
+            mode = data.get("mode") if isinstance(data, dict) else None
+            if mode in ("pending", "all"):
+                return JSONResponse({"status": collection.start_links(force=mode == "all",
+                                    primary_only=mode == "all" and data.get("primaryOnly") is True)},
+                                    status_code=202, headers=NO_CACHE)
+            link = data.get("source") if mode == "single" else None
+            if not isinstance(link, str) or not 1 <= len(link.strip()) <= 4096:
+                return error("Enter a product URL or choose a bulk conversion.", 400)
+            return JSONResponse(await collection.replace_link(link.strip()), headers=NO_CACHE)
+        except StorageError as exc:
+            return error(str(exc), 503)
+        except ValueError as exc:
+            return error(str(exc), 400)
+        except (TimeoutError, httpx.HTTPError):
+            return error("The link could not be resolved in time. Try again.", 502)

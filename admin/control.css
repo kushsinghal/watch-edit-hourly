@@ -46,6 +46,9 @@ button:disabled { opacity: .55; cursor: default; }
 .tabs [aria-selected=true] { color: #2747a0; border-bottom-color: currentColor; background: white; }
 .primary-provider { max-width: 260px; margin: 16px 0; }
 .providers > div { min-width: 0; border: 1px solid #dfe4ed; border-radius: 8px; padding: 12px; }
+.conversion-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#single-convert { margin-top: 10px; }
+#single-result { overflow-wrap: anywhere; }
 @media (max-width: 600px) {
   section { padding: 13px; }
   dl, .schedule, .providers { grid-template-columns: repeat(2, minmax(0, 1fr)); }

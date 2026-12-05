@@ -4,8 +4,8 @@ const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: '
 const number = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
 const tiers = {
   all: { label: 'All watches', matches: () => true },
-  '50': { label: '50% back', range: '45–60%', matches: item => item.verified && item.pct >= 45 && item.pct <= 60 },
-  '90': { label: 'Jackpot 90% back', range: '80%+', matches: item => item.verified && item.pct >= 80 },
+  '50': { label: '50% back', matches: item => item.verified && item.pct >= 45 && item.pct <= 60 },
+  '90': { label: 'Jackpot 90% back', matches: item => item.verified && item.pct >= 80 },
 };
 const tierOrder = ['all', '50', '90'];
 const groups = [
@@ -14,7 +14,8 @@ const groups = [
   { leather: ['Leather strap', /\bleather\b/i], metal: ['Metal bracelet', /\b(?:metal\s?(?:strap|bracelet|band)|stainless steel|ss strap|titanium strap|bracelet)\b/i] },
 ];
 const categoryLabels = Object.fromEntries(groups.flatMap(group => Object.entries(group).map(([key, [label]]) => [key, label])));
-const retailers = new Set(['fkrt.site', 'fkrt.co', 'extp.in', 'fktr.in', 'ekaro.in']);
+const retailers = new Set(['flipkart.com', 'www.flipkart.com', 'dl.flipkart.com', 'm.flipkart.com', '1.www.flipkart.com',
+  'fkrt.site', 'fkrt.co', 'extp.in', 'fktr.in', 'ekaro.in', 'fkrt.it', 'fkrt.in', 'fkrtt.in', 'fkrt.cc', 'earnly.in', 'bitli.in']);
 const search = $('#search');
 const brandSearch = $('#brand-search');
 const brandMenu = $('#brand-menu');
@@ -30,6 +31,7 @@ let serverStatus = '';
 let pending = false;
 let lastPayload = '';
 let searchTimer;
+let adminVisible = false;
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -68,6 +70,7 @@ function normalize(row) {
   const movement = specs.movement || title.match(/\b(?:quartz|automatic|mechanical|solar|digital|analog)\b/i)?.[0];
   const subtitle = [dial, strap, !(dial && strap) && movement].filter(Boolean).slice(0, 2).map(value => value[0].toUpperCase() + value.slice(1));
   const model = title.toLowerCase().startsWith(brand.toLowerCase() + ' ') ? title.slice(brand.length).trim() : title;
+  const affiliate = row.affiliate === true ? safeUrl(row.url, 'retailer') : null;
   return {
     id: row.id, title, model, brand, verified, image: photos[0], spec: subtitle.join(' · '),
     search: [brand, title, dial, strap, movement].filter(Boolean).join(' ').toLowerCase(),
@@ -75,7 +78,7 @@ function normalize(row) {
     price: row.price, mrp: row.mrp, coins: row.coins, pct: row.pct, at: row.verifiedAt || '',
     discount: verified && row.mrp > row.price ? Math.floor(100 * (1 - row.price / row.mrp) + 1e-8) : 0,
     net: verified ? Math.max(0, Math.round((row.price - row.coins) * 100) / 100) : Infinity,
-    url: row.affiliate === true ? safeUrl(row.url, 'retailer') : null,
+    url: affiliate || safeUrl(row.directUrl, 'retailer'), affiliate: Boolean(affiliate),
   };
 }
 
@@ -123,8 +126,9 @@ function dealCard(item) {
   if (item.url) {
     link.href = item.url;
     link.setAttribute('aria-label', 'View on Flipkart: ' + item.title);
+    node.classList.add('linked');
   }
-  $('.link-pending', node).hidden = Boolean(item.url) || !item.verified;
+  $('.link-pending', node).hidden = !adminVisible || item.affiliate || !item.verified;
   return node;
 }
 
@@ -141,6 +145,7 @@ function spotlight() {
   const link = $('#spotlight-link');
   value.hidden = !item;
   link.hidden = !item?.url;
+  $('#spotlight').classList.toggle('linked', Boolean(item?.url));
   if (!item) {
     const photo = $('#spotlight-image');
     watchImage(photo, photo.dataset.fallback, 'Titan Edge watch with a black dial');
@@ -225,7 +230,6 @@ function updateTiers() {
       const node = chip('', false, () => change(() => { filters.tier = key; }), 'tier tier-' + key);
       node.dataset.tier = key;
       node.append(element('span', definition.label, 'tier-label'), element('span', '', 'tier-count'));
-      if (definition.range) node.append(element('small', definition.range));
       list.append(node);
     }
   }
@@ -349,7 +353,7 @@ function render() {
   const pages = Math.max(1, Math.ceil(shown.length / size));
   if (phase === 'ready' && filters.page > pages) {
     filters.page = pages;
-    writeUrl();
+  writeUrl();
   }
   const start = (filters.page - 1) * size;
   const visible = shown.slice(start, start + size);
@@ -442,8 +446,10 @@ window.addEventListener('popstate', () => { readUrl(); render(); });
 window.addEventListener('pageshow', async () => {
   try {
     const response = await fetch('/api/admin/visibility', { cache: 'no-store' });
-    $('#control-room').hidden = !response.ok || !(await response.json()).visible;
-  } catch { $('#control-room').hidden = true; }
+    adminVisible = response.ok && (await response.json()).visible;
+  } catch { adminVisible = false; }
+  $('#control-room').hidden = !adminVisible;
+  if (phase === 'ready') render();
 });
 document.addEventListener('visibilitychange', refresh);
 setInterval(refresh, 5 * 60000);
