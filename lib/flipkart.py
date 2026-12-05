@@ -71,6 +71,33 @@ def _image(value):
     return None
 
 
+WATCH_DETAILS = {
+    "water resistance": "water", "water resistance depth": "water",
+    "case diameter": "diameter", "case size": "diameter",
+    "glass type": "glass", "dial glass material": "glass", "crystal": "glass",
+    "movement": "movement", "movement type": "movement",
+    "strap material": "strap", "band material": "strap",
+    "case shape": "shape", "dial shape": "shape", "watch type": "type",
+}
+
+
+def product_metadata(schema):
+    images = schema.get("image")
+    images = images if isinstance(images, list) else [images]
+    gallery = list(dict.fromkeys(image for value in images[:8]
+                                 if (image := _image(_record(value).get("url") or _record(value).get("contentUrl") or value))))
+    raw_specs = schema.get("additionalProperty")
+    properties = raw_specs if isinstance(raw_specs, list) else []
+    specs = {}
+    for entry in properties:
+        row = _record(entry)
+        name, value = row.get("name"), row.get("value")
+        key = WATCH_DETAILS.get(name.casefold().strip()) if isinstance(name, str) else None
+        if key and isinstance(value, str) and 0 < len(value.strip()) <= 80:
+            specs[key] = html.unescape(value).strip()
+    return gallery, specs
+
+
 def parse_offer(body, candidate, pincode):
     """Publish only the exact signed-in listing and its own benefit widget."""
     if _record(body.get("SESSION")).get("isLoggedIn") is not True:
@@ -114,11 +141,13 @@ def parse_offer(body, candidate, pincode):
 
     seo = _record(page.get("seoData"))
     schemas = seo.get("schema")
-    schema = _record(schemas[0]) if isinstance(schemas, list) and schemas else {}
+    schema = next((_record(value) for value in schemas if _record(value).get("@type") == "Product"),
+                  _record(schemas[0])) if isinstance(schemas, list) and schemas else {}
     title = schema.get("name") or candidate.get("title")
     if not isinstance(title, str) or not title.strip():
         return None
     image = _record(seo.get("seo")).get("ogImage")
+    gallery, specs = product_metadata(schema)
     mrp = pricing.get("mrp")
     return {
         "id": lid,
@@ -129,6 +158,8 @@ def parse_offer(body, candidate, pincode):
         "coins": coins,
         "pct": percent,
         "image": _image(image),
+        "gallery": gallery,
+        "specs": specs,
         "url": "https://www.flipkart.com/product/p/itme?" + urlencode({"pid": pid, "lid": lid}),
         "verifiedAt": datetime.now(timezone.utc).isoformat(),
     }

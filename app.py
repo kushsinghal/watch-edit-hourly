@@ -53,6 +53,8 @@ def catalog_row(candidate):
     return {
         "id": lid, "productId": pid, "title": title.strip(), "brand": brand or candidate.get("brand"),
         "image": catalog_image(candidate.get("image")),
+        "gallery": [image for value in candidate.get("gallery", [])[:8] if (image := catalog_image(value))],
+        "specs": candidate.get("specs", {}),
         "url": "https://www.flipkart.com/product/p/itme?" + urlencode({"pid": pid, "lid": lid}),
         "offerStatus": "unverified", "price": None, "mrp": None, "coins": None,
         "pct": None, "verifiedAt": None, "seller": None,
@@ -296,6 +298,10 @@ class Collection:
             if values:
                 row.update(values)
                 row["image"] = catalog_image(offer.get("image")) or row["image"]
+                row["gallery"] = list(dict.fromkeys(row["gallery"] + [
+                    image for value in offer.get("gallery", [])[:8] if (image := catalog_image(value))
+                ]))
+                row["specs"] = {**row["specs"], **offer.get("specs", {})}
             row["url"] = links.get(row["id"])
             row["affiliate"] = bool(row["url"])
             items.append(row)

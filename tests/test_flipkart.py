@@ -47,6 +47,21 @@ class ParserTests(unittest.TestCase):
         body["RESPONSE"]["slots"][0]["widget"]["widgetName"] = "RECOMMENDED_PRODUCTS"
         self.assertIsNone(parse_offer(body, CANDIDATE, "110001"))
 
+    def test_product_gallery_and_watch_specs_use_the_verified_product_schema(self):
+        body = response_body()
+        first = "https://rukminim1.flixcart.com/image/front.jpg"
+        side = "https://rukminim1.flixcart.com/image/side.jpg"
+        body["RESPONSE"]["pageData"]["seoData"]["schema"] = [
+            {"@type": "BreadcrumbList", "image": ["https://rukminim1.flixcart.com/image/unrelated.jpg"]},
+            {"@type": "Product", "name": "Sonata Aura Watch", "image": [first, {"contentUrl": side}, first, "https://other.invalid/image.jpg"],
+             "additionalProperty": [{"name": "Movement Type", "value": "Quartz"},
+                                    {"name": "Glass Type", "value": "Mineral"},
+                                    {"name": "Other property", "value": "Not used"}]},
+        ]
+        item = parse_offer(body, CANDIDATE, "110001")
+        self.assertEqual(item["gallery"], [first, side])
+        self.assertEqual(item["specs"], {"movement": "Quartz", "glass": "Mineral"})
+
     def test_expired_session_cannot_publish_reward(self):
         body = response_body()
         body["SESSION"]["isLoggedIn"] = False

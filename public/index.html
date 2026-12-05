@@ -3,58 +3,149 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#171c32">
-  <meta name="description" content="Discover a collection of watches on Flipkart. Explore brands and compare verified SuperCoin offers.">
-  <title>The Watch Edit · Discover your next watch</title>
+  <meta name="theme-color" content="#151816">
+  <meta name="description" content="Explore over 250 watches, compare Flipkart prices, and find verified SuperCoin offers.">
+  <title>The Watch Edit | Watch deals and SuperCoins</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/catalog.css?v=4">
-  <script src="/catalog.js?v=4" defer></script>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/catalog.css?v=5">
+  <script src="/catalog.js?v=5" defer></script>
 </head>
 <body>
-  <a class="skip" href="#collection">Skip to the watches</a>
-  <header class="site-header">
+  <a class="skip" href="#collection">Skip to watches</a>
+  <header class="header">
     <div class="frame masthead">
-      <a class="wordmark" href="/" aria-label="The Watch Edit home"><span class="clock-mark" aria-hidden="true"></span><span>THE WATCH <strong>EDIT</strong></span></a>
-      <nav aria-label="Main navigation"><a href="#collection">Collection</a><a href="#offer-guide">About SuperCoins</a><a href="/admin" id="control-room" hidden>Control Room</a></nav>
-    </div>
-  </header>
-  <main class="frame">
-    <section class="hero" aria-labelledby="page-title">
-      <div class="hero-copy">
-        <p class="eyebrow">Flipkart watch deals</p>
-        <h1 id="page-title">Find your<br>next watch.</h1>
-        <p class="hero-description">Compare prices and SuperCoin rewards across the collection.</p>
-        <a class="primary-link" href="#collection">Shop the collection <span aria-hidden="true">↓</span></a>
-      </div>
-      <a class="hero-product" href="#collection" aria-label="Browse the watch collection">
-        <span class="hero-image"><img src="https://rukmini1.flixcart.com/image/832/832/xif0q/watch/m/u/y/-original-imahz8y2z9gsxw68.jpeg?q=80" width="480" height="480" alt="Titan Edge watch with a black dial and black leather strap" fetchpriority="high"></span>
-        <span class="hero-caption"><span>TITAN EDGE</span><span>Black dial · leather strap</span></span>
-      </a>
-    </section>
-    <section id="collection" class="collection" aria-labelledby="collection-title">
-      <div class="collection-heading"><h2 id="collection-title" tabindex="-1">Watch collection</h2><p id="catalog-status">Loading the collection…</p></div>
-      <form class="filters" role="search">
-        <label class="search-field"><span>Search the collection</span><input id="search" type="search" placeholder="Brand, model or style" autocomplete="off"></label>
-        <label><span>Brand</span><select id="brand"><option value="">All brands</option></select></label>
-        <label><span>SuperCoin offer</span><select id="reward"><option value="">All watches</option><option value="50">50% · 45–60% back</option><option value="90">90% · above 80% back</option></select></label>
-        <label><span>Sort by</span><select id="sort"><option value="collection">Collection order</option><option value="reward">Highest reward</option><option value="price">Lowest price</option><option value="latest">Latest verified</option></select></label>
+      <a class="brand" href="/" aria-label="The Watch Edit home"><span class="clock" aria-hidden="true"></span><span>The Watch Edit</span></a>
+      <button type="button" class="nav-button" id="nav-button" aria-expanded="false" aria-controls="mega">Browse <span aria-hidden="true">⌄</span></button>
+      <form class="search" id="search-form" role="search" autocomplete="off">
+        <label class="sr-only" for="search">Search watches</label>
+        <span class="search-icon" aria-hidden="true"></span>
+        <input id="search" type="search" placeholder="Search brands and models" aria-controls="search-preview" aria-expanded="false" role="combobox" aria-autocomplete="list">
+        <div id="search-preview" class="search-preview" role="listbox" aria-label="Watch suggestions" hidden></div>
       </form>
-      <div class="collection-meta"><p id="result-count" aria-live="polite">Loading watches</p><p id="updated-at">Live offers appear after verification</p></div>
-      <div id="message" class="message" role="status"><p>Loading the watch collection…</p></div>
-      <div id="products" class="products"></div>
-      <nav class="pagination" aria-label="Collection pages" hidden><p id="page-count"></p><div id="page-buttons"></div></nav>
-      <noscript><p class="message">Enable JavaScript to browse the watch collection.</p></noscript>
-    </section>
-    <section id="offer-guide" class="offer-guide" aria-labelledby="offer-title"><h2 id="offer-title">About SuperCoins</h2><p>Prices and SuperCoin rewards reflect the latest verified offer. Rewards and delivery can vary by account and pincode. Confirm the offer at Flipkart checkout.</p></section>
+      <div class="header-actions">
+        <a href="/admin" id="control-room" hidden>Control Room</a>
+        <button type="button" id="balance-button" class="balance-button"><span class="coin" aria-hidden="true">S</span><span id="balance-value">Set balance</span></button>
+        <button type="button" id="wishlist-button" class="icon-button" aria-label="Wishlist"><span aria-hidden="true">♡</span><span class="header-count" id="wishlist-count" hidden></span></button>
+        <button type="button" id="cart-button" class="icon-button" aria-label="Shopping cart"><span class="bag-icon" aria-hidden="true"></span><span class="header-count" id="cart-count">0</span></button>
+      </div>
+    </div>
+    <nav id="mega" class="mega frame" aria-label="Watch categories" hidden></nav>
+  </header>
+
+  <main class="frame">
+    <div id="browse-view">
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <p class="eyebrow" id="season-label">The watch collection</p>
+          <h1 id="hero-title">Time for<br><em>something new.</em></h1>
+          <p>Compare watch prices and verified SuperCoin rewards across more than 250 styles.</p>
+          <div class="hero-actions"><a href="#collection" class="primary">Shop watches <span aria-hidden="true">↗</span></a><a id="hero-deals" href="#top-deals" class="hero-secondary" hidden>Top rewards <span aria-hidden="true">→</span></a></div>
+          <div class="hero-promos"><span id="hero-discount" class="discount" hidden></span><span id="hero-reward" class="reward" hidden><span class="coin" aria-hidden="true">S</span> <span id="hero-reward-value"></span></span></div>
+        </div>
+        <a class="hero-art" id="hero-art" href="#collection" aria-label="Explore featured watches">
+          <span class="hero-orbit" aria-hidden="true"></span>
+          <img id="hero-image" src="https://rukmini1.flixcart.com/image/832/832/xif0q/watch/m/u/y/-original-imahz8y2z9gsxw68.jpeg?q=80" alt="Titan Edge watch with a black dial and leather strap" width="480" height="480" fetchpriority="high">
+          <span class="hero-caption">Titan Edge <span aria-hidden="true">↗</span></span>
+        </a>
+      </section>
+
+      <nav class="quick-filters" id="quick-filters" aria-label="Quick filters"></nav>
+
+      <section id="top-deals" class="merch" aria-labelledby="top-title" hidden>
+        <div class="section-heading"><div><p class="eyebrow reward-text">SuperCoins</p><h2 id="top-title">Top SuperCoin deals</h2></div><div class="rail-controls"><button id="rail-prev" type="button" aria-label="Previous deals">←</button><button id="rail-next" type="button" aria-label="Next deals">→</button></div></div>
+        <div id="deal-rail" class="deal-rail" tabindex="0" aria-label="Top SuperCoin deals"></div>
+      </section>
+
+      <section class="merch" aria-labelledby="style-title">
+        <div class="section-heading"><h2 id="style-title">Shop by watch style</h2></div>
+        <div id="styles" class="styles"></div>
+      </section>
+
+      <section id="collection" class="collection" aria-labelledby="collection-title">
+        <div class="section-heading collection-heading"><div><h2 id="collection-title" tabindex="-1">All watches</h2><p id="catalog-status" class="muted">Loading the collection…</p></div><button type="button" id="filter-button" class="secondary" aria-expanded="true" aria-controls="filters">Filters</button></div>
+        <div class="catalog-layout" id="catalog-layout">
+          <aside id="filters" class="filters" aria-label="Catalog filters">
+            <div class="filter-head"><strong>Filters</strong><button type="button" id="reset-filters" class="text-button">Clear all</button></div>
+            <fieldset><legend>Watch type</legend><div id="type-options" class="facets"></div></fieldset>
+            <fieldset><legend>Case shape</legend><div id="shape-options" class="facets"></div></fieldset>
+            <fieldset><legend>Strap material</legend><div id="strap-options" class="facets"></div></fieldset>
+            <fieldset><legend>Price range</legend><div class="price-inputs"><label>Min ₹<input type="number" id="min-price" min="0" max="10000000" inputmode="numeric" placeholder="0"></label><label>Max ₹<input type="number" id="max-price" min="0" max="10000000" inputmode="numeric" placeholder="Any"></label></div></fieldset>
+            <label class="select-label">Discount<select id="discount"><option value="">Any discount</option><option value="10">10% or more</option><option value="25">25% or more</option><option value="50">50% or more</option><option value="70">70% or more</option></select></label>
+            <label class="select-label">Brand<select id="brand"><option value="">All brands</option></select></label>
+            <label class="select-label">SuperCoin rewards<select id="reward"><option value="">Any reward</option><option value="50">45–60% back</option><option value="90">Above 80% back</option></select></label>
+            <label class="redeem-filter"><input type="checkbox" id="redeemable"><span>Redeemable with SuperCoins</span></label>
+            <p class="micro">Shows listings with confirmed redemption terms.</p>
+          </aside>
+          <div class="results">
+            <div class="results-head"><p id="result-count" aria-live="polite">Loading watches</p><label class="sort-label">Sort <select id="sort"><option value="">Recommended</option><option value="reward">Highest reward</option><option value="price">Lowest price</option><option value="discount">Biggest discount</option><option value="latest">Recently verified</option></select></label></div>
+            <div id="filter-summary" class="filter-summary" hidden></div>
+            <div id="message" class="message" role="status">Loading the watch collection…</div>
+            <div id="products" class="products"></div>
+            <nav class="pagination" aria-label="Collection pages" hidden><p id="page-count"></p><div id="page-buttons"></div></nav>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <article id="detail" class="detail" hidden></article>
+    <noscript><p class="message">Enable JavaScript to browse watches and rewards.</p></noscript>
   </main>
-  <footer class="frame footer"><a class="footer-brand" href="/">The Watch Edit</a><p>We may earn a commission from product links.</p><a href="#collection">Back to the collection</a></footer>
+
+  <footer class="frame footer"><a href="/" class="brand">The Watch Edit</a><p>Prices, rewards and delivery vary by account and pincode. Checkout takes place on Flipkart. We may earn a commission from qualifying links.</p><a href="https://www.flipkart.com/supercoin" target="_blank" rel="noopener">About SuperCoins ↗</a></footer>
+
+  <dialog id="balance-dialog">
+    <form id="balance-form" class="dialog-content">
+      <div class="dialog-head"><h2>Your SuperCoin balance</h2><button type="button" class="close" data-close aria-label="Close balance">×</button></div>
+      <p>Enter the balance shown in Flipkart’s SuperCoin Zone to estimate cash + coins. It stays on this device.</p>
+      <label>Available SuperCoins<input id="balance-input" type="number" min="0" max="1000000" step="1" inputmode="numeric" required></label>
+      <button type="submit" class="primary">Save balance</button>
+    </form>
+  </dialog>
+
+  <dialog id="collection-dialog" class="drawer">
+    <div class="dialog-content">
+      <div class="dialog-head"><h2 id="drawer-title"></h2><button type="button" class="close" data-close aria-label="Close panel">×</button></div>
+      <p id="drawer-help"></p>
+      <div id="drawer-items"></div>
+    </div>
+  </dialog>
+  <div id="announcement" class="announcement" role="status" aria-live="polite" hidden></div>
+
   <template id="product-template">
     <article class="product">
-      <div class="product-image"><img loading="lazy" decoding="async" width="400" height="400" alt=""><span class="reward-badge" hidden></span></div>
-      <div class="product-info"><p class="product-brand"></p><h3></h3><div class="offer-details" hidden><div class="prices"><strong class="price"></strong><del class="mrp" hidden></del><span class="discount" hidden></span></div><p class="coins"></p></div><p class="offer-pending" hidden>Offer awaiting verification</p><a class="product-link" target="_blank" rel="noopener noreferrer sponsored">View on Flipkart</a><p class="link-pending" hidden>Shopping link pending</p></div>
+      <a class="product-media"><img class="product-image" loading="lazy" decoding="async" width="400" height="400" alt=""><img class="product-alternate" hidden loading="lazy" decoding="async" width="400" height="400" alt=""><span class="discount" hidden></span><span class="reward" hidden><span class="coin" aria-hidden="true">S</span><span class="earn-value"></span></span></a>
+      <div class="product-info"><p class="product-brand"></p><h3><a class="product-title"></a></h3><p class="movement"></p><div class="price-line"><strong></strong><del hidden></del></div><p class="redeem-line"></p>
+      <div class="product-actions"><button type="button" class="add primary">Add to cart</button><button type="button" class="favorite" aria-pressed="false">♡</button></div></div>
     </article>
+  </template>
+
+  <template id="detail-template">
+    <a href="/" class="back-link">← Back to collection</a>
+    <div class="detail-main">
+      <div class="detail-gallery">
+        <div class="detail-photo"><img width="832" height="832" alt=""><span class="discount" hidden></span></div>
+        <div class="thumbnails" aria-label="Product photos"></div>
+      </div>
+      <div class="detail-info">
+        <p class="product-brand"></p><h1></h1><p class="detail-movement muted"></p>
+        <div class="detail-prices price-line"><strong></strong><del hidden></del></div>
+        <p class="detail-earned reward" hidden><span class="coin" aria-hidden="true">S</span><span></span></p>
+        <div class="redemption" hidden>
+          <label class="redemption-switch"><input type="checkbox" class="apply-coins"><span>Apply SuperCoins</span></label>
+          <p class="micro redemption-help"></p>
+          <div class="redemption-controls" hidden>
+            <label><span>SuperCoins to use</span><output class="used-coins">0</output><input type="range" class="coins-range" min="0" value="0"></label>
+            <p>Estimated payment <strong class="estimated-price"></strong></p>
+            <p class="earn-after micro"></p>
+          </div>
+        </div>
+        <div class="detail-actions"><button type="button" class="add primary">Add to cart</button><button type="button" class="favorite" aria-pressed="false">♡</button></div>
+        <a class="retailer secondary" target="_blank" rel="nofollow noopener noreferrer sponsored" hidden>View on Flipkart ↗</a><p class="retailer-pending micro" hidden>Shopping link awaiting verification.</p>
+      </div>
+    </div>
+    <section class="specs-section" aria-label="Watch specifications"><h2>Watch specifications</h2><dl class="specs"></dl></section>
   </template>
 </body>
 </html>
