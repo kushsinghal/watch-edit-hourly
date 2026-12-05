@@ -6,8 +6,8 @@ const checkTime = new Intl.DateTimeFormat('en-IN', {
 });
 const tiers = {
   all: { label: 'All Watches', matches: () => true },
-  '50': { label: '50% Back', range: '45–60%', matches: item => item.verified && item.pct >= 45 && item.pct <= 60 },
-  '90': { label: '90% Jackpot', range: '80%+', matches: item => item.verified && item.pct >= 80 },
+  '50': { label: '50% Back', matches: item => item.verified && item.pct >= 45 && item.pct <= 60 },
+  '90': { label: '90% Jackpot', matches: item => item.verified && item.pct >= 80 },
 };
 const tierOrder = ['all', '50', '90'];
 const groups = [
@@ -241,7 +241,6 @@ function updateTiers() {
       const node = chip('', false, () => change(() => { filters.tier = key; }), 'tier tier-' + key);
       node.dataset.tier = key;
       node.append(element('span', definition.label, 'tier-label'), element('span', '', 'tier-count'));
-      if (definition.range) node.append(element('small', '(' + definition.range + ')', 'tier-range'));
       list.append(node);
     }
   }

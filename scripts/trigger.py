@@ -1,4 +1,4 @@
-"""Poll Watch Edit for due jobs from GitHub Actions."""
+"""Poll Dialfolio for due jobs from GitHub Actions."""
 
 import json
 import os
