@@ -82,10 +82,14 @@ def status_for(collection, count):
         "lastRun": collection.report, "lastCheckedAt": collection.updated_at, "nextEligibleAt": next_check,
         "total": count, "environmentAccounts": "accounts" not in settings,
         "primaryProvider": next(iter(settings.get("providers", {})), None),
+        "providerChecks": {name: {key: value for key, value in status.items() if key != "revision"}
+                           for name, status in collection.provider_checks.items()
+                           if name in settings.get("providers", {}) and status.get("revision") == settings.get("affiliateRevision")},
         "affiliate": {**collection.link_report, "converted": len(collection.current_links()),
                       "current": sum(collection.link_versions.get(lid) == settings.get("affiliateRevision")
                                      for lid in collection.current_links())},
         "affiliateRunning": collection.single_conversion.locked() or bool(collection.link_task and not collection.link_task.done()),
+        "bulkRunning": bool(collection.link_task and not collection.link_task.done()),
     }
 
 
@@ -242,6 +246,14 @@ def install_admin(app, get_collection, assets, count):
         try:
             data = json.loads(raw)
             mode = data.get("mode") if isinstance(data, dict) else None
+            if mode == "test":
+                provider = data.get("provider")
+                if not isinstance(provider, str) or provider not in PROVIDERS:
+                    return error("Choose a saved converter to test.", 400)
+                return JSONResponse(await collection.test_converter(provider), headers=NO_CACHE)
+            if mode == "stop":
+                collection.stop_conversion = True
+                return JSONResponse({"status": "stopping"}, status_code=202, headers=NO_CACHE)
             if mode in ("pending", "all"):
                 return JSONResponse({"status": collection.start_links(force=mode == "all",
                                     primary_only=mode == "all" and data.get("primaryOnly") is True)},

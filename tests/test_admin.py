@@ -9,7 +9,7 @@ import httpx
 from cryptography.fernet import Fernet
 
 import app as server
-from lib.affiliate import convert, normal_link, token_for, verify
+from lib.affiliate import ConversionError, convert, normal_link, token_for, verify
 
 
 class AdminTests(unittest.IsolatedAsyncioTestCase):
@@ -109,6 +109,32 @@ class AdminTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(converter.call_args.args[3], clean)
             self.assertEqual(collection.current_links()[lid], "https://fkrt.site/ours")
             self.assertEqual(saved.call_args.args[1]["versions"][lid], "new")
+
+    async def test_extrape_reports_body_auth_errors_and_checks_nested_link_candidates(self):
+        pid, lid = "WAT1234567890123", "LSTWAT1234567890123A"
+        clean = normal_link(pid, lid)
+        def answer(request):
+            if request.url.host == "www.extrape.com":
+                if request.headers["accessToken"] == "expired-fixture":
+                    return httpx.Response(200, json={"errorCode": "403", "errorMessage": "Access token expired"})
+                return httpx.Response(200, json={"data": {"convertedText": "https://fkrt.co/other https://fkrt.co/match"}})
+            destination = clean if request.url.path == "/match" else clean + "X"
+            return httpx.Response(302, headers={"Location": destination + "&affid=affiliate"})
+        async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as client:
+            with self.assertRaises(ConversionError) as caught:
+                await convert(client, "ExtraPe", "expired-fixture", clean, pid, lid)
+            self.assertEqual(caught.exception.code, "auth")
+            self.assertEqual(await convert(client, "ExtraPe", "valid-fixture", clean, pid, lid), "https://fkrt.co/match")
+
+    async def test_sample_verifies_credential_without_replacing_live_catalog_link(self):
+        collection = server.Collection()
+        collection.settings = {"providers": {"ExtraPe": "fixture-token"}, "affiliateRevision": "saved-token"}
+        with (patch.object(collection.store, "exchange", new=AsyncMock()) as saved,
+              patch.object(server, "convert", new=AsyncMock(return_value="https://fkrt.co/sample"))):
+            report = await collection.test_converter("ExtraPe")
+            self.assertEqual(report["state"], "verified")
+            self.assertEqual(collection.current_links(), {})
+            self.assertEqual(saved.call_args.args[1]["providerChecks"]["ExtraPe"]["state"], "verified")
 
     async def test_affiliate_redirect_keeps_exact_listing(self):
         pid, lid = "WAT1234567890123", "LSTWAT1234567890123A"

@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Control Room · The Watch Edit</title>
-  <link rel="stylesheet" href="/admin/control.css?v=3">
-  <script src="/admin/control.js?v=4" defer></script>
+  <link rel="stylesheet" href="/admin/control.css?v=4">
+  <script src="/admin/control.js?v=5" defer></script>
 </head>
 <body>
-  <header><div class="frame"><strong>The Watch Edit</strong><a href="/">View storefront</a></div></header>
+  <header><div class="frame"><strong>THE WATCH EDIT</strong><a href="/">View storefront ↗</a></div></header>
   <main class="frame">
     <h1>Control Room</h1>
-    <p id="notice" role="status">Loading private settings…</p>
+    <p id="notice" role="status" hidden></p>
     <div class="tabs" role="tablist" aria-label="Control Room">
       <button type="button" id="accounts-tab" role="tab" aria-selected="true" aria-controls="accounts-panel">Accounts</button>
       <button type="button" id="affiliate-tab" role="tab" aria-selected="false" aria-controls="affiliate-panel" tabindex="-1">Affiliate Setup</button>
@@ -47,11 +47,13 @@
     </div>
     <div id="affiliate-panel" role="tabpanel" aria-labelledby="affiliate-tab" hidden>
       <section aria-labelledby="affiliate-title">
-        <div class="section-head"><h2 id="affiliate-title">Affiliate conversion</h2></div>
+        <div class="section-head"><h2 id="affiliate-title">Affiliate conversion</h2><span id="job-state" class="badge" data-state="idle">Ready</span></div>
         <p id="affiliate-status" class="help" role="status"></p>
+        <progress id="conversion-progress" aria-label="Affiliate conversion progress" hidden></progress>
         <div class="conversion-actions">
           <button id="convert" type="button" disabled>Convert pending links</button>
           <button id="replace" type="button" class="secondary" disabled>Replace all links now</button>
+          <button id="stop" type="button" class="secondary" hidden>Stop conversion</button>
         </div>
         <label class="checkbox"><input type="checkbox" id="primary-only" checked> Use only the primary converter when replacing all links</label>
         <p class="help">Bulk conversion starts from the clean Flipkart URL for each seller listing. A verified replacement takes effect as it’s found. If conversion fails, the existing shopping link stays in use.</p>
@@ -60,6 +62,10 @@
           <label class="checkbox"><input id="conversion-enabled" type="checkbox"> Convert pending and outdated links on schedule</label>
         </div>
         <label class="primary-provider">Primary converter <select id="primary-provider" aria-label="Primary converter"></select></label>
+      </section>
+      <section aria-labelledby="credentials-title">
+        <div class="section-head"><h2 id="credentials-title">Converter credentials</h2></div>
+        <p class="help">Saving stores a credential. Testing sends one watch through the provider and verifies where its affiliate link opens.</p>
         <div id="providers" class="providers"></div>
       </section>
       <section aria-labelledby="single-title">
@@ -70,7 +76,7 @@
         <p id="single-result" class="help" role="status" hidden></p>
       </section>
     </div>
-      <div class="save"><button id="save" disabled>Save settings</button></div>
+      <div class="save"><p id="save-status" role="status">Loading private settings…</p><button id="save" disabled>Save settings</button></div>
     </form>
   </main>
   <template id="account-template">

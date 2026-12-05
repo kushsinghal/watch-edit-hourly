@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 
 from lib.accounts import AccountPool, AccountSettingsError, load_accounts
 from lib.admin import install_admin
-from lib.affiliate import convert, normal_link, resolve_product, valid_short_link
+from lib.affiliate import ConversionError, convert, http_issue, normal_link, resolve_product, valid_short_link
 from lib.flipkart import AuthenticationRequired, CheckUnavailable, check
 from lib.settings import Store, StorageError
 
@@ -102,6 +102,8 @@ class Collection:
         self.link_versions = {}
         self.link_revision = None
         self.last_link_started = None
+        self.provider_checks = {}
+        self.stop_conversion = False
 
     def accounts(self):
         if "accounts" in self.settings:
@@ -138,6 +140,7 @@ class Collection:
             self.link_versions = stored.get("versions", {lid: stored.get("revision") for lid in self.links})
             self.link_report = stored.get("report", {})
             self.last_link_started = stored.get("lastStarted")
+            self.provider_checks = stored.get("providerChecks", {})
         except StorageError:
             logger.warning("Could not restore affiliate links")
         self.link_revision = revision
@@ -258,6 +261,7 @@ class Collection:
             return "already_converted"
         self.link_revision = revision
         self.last_link_started = time.time()
+        self.stop_conversion = False
         providers = self.settings["providers"]
         if primary_only:
             name = next(iter(providers))
@@ -267,7 +271,46 @@ class Collection:
 
     async def save_links(self, revision):
         await self.store.exchange("links", {"revision": revision, "links": self.links, "versions": self.link_versions,
-                                          "report": self.link_report, "lastStarted": self.last_link_started})
+                                          "report": self.link_report, "lastStarted": self.last_link_started,
+                                          "providerChecks": self.provider_checks})
+
+    def provider_status(self, name, *, result=None, issue=None):
+        status = {"revision": self.settings.get("affiliateRevision"), "at": datetime.now(timezone.utc).isoformat(),
+                  "state": "verified" if result else "failed"}
+        if result:
+            status["message"] = "The provider returned an affiliate link for the exact seller listing."
+            status["sample"] = result
+        else:
+            status.update(code=issue.code, message=str(issue))
+        self.provider_checks[name] = status
+        return status
+
+    async def test_converter(self, name):
+        if self.single_conversion.locked() or (self.link_task and not self.link_task.done()):
+            raise ValueError("Stop the current conversion or wait for it to finish before testing.")
+        async with self.single_conversion:
+            revision = self.settings.get("affiliateRevision")
+            token = self.settings.get("providers", {}).get(name)
+            if not token:
+                raise ValueError("Save this provider’s credential first.")
+            fresh = {item["id"] for item in self.items}
+            sample = next((item for item in WATCHES if item["listingId"] in fresh), WATCHES[0])
+            pid, lid = sample["productId"], sample["listingId"]
+            result, issue = None, None
+            try:
+                async with (asyncio.timeout(18), httpx.AsyncClient(timeout=6, follow_redirects=False, trust_env=False) as client):
+                    result = await convert(client, name, token, normal_link(pid, lid), pid, lid)
+                if not result:
+                    issue = ConversionError("no_link", "The provider answered without a verified affiliate link.")
+            except ConversionError as exc:
+                issue = exc
+            except (httpx.HTTPError, TimeoutError):
+                issue = ConversionError("unreachable", "The provider or its redirect could not be reached. Try again.")
+            if revision != self.settings.get("affiliateRevision"):
+                raise ValueError("The credential changed during the test. Test the saved credential again.")
+            status = self.provider_status(name, result=result, issue=issue)
+            await self.save_links(revision)
+            return status
 
     async def replace_link(self, source):
         if self.single_conversion.locked() or (self.link_task and not self.link_task.done()):
@@ -282,9 +325,13 @@ class Collection:
                 if not any(row["listingId"] == lid for row in WATCHES):
                     raise ValueError("That exact seller listing is outside the Watch Edit catalog.")
                 clean = normal_link(pid, lid)
+                issue = None
                 for provider, token in self.settings.get("providers", {}).items():
                     try:
                         link = await convert(client, provider, token, clean, pid, lid)
+                    except ConversionError as exc:
+                        issue = exc
+                        continue
                     except (httpx.HTTPError, ValueError, AttributeError):
                         continue
                     if not link:
@@ -295,21 +342,26 @@ class Collection:
                         links = {**self.links, lid: link}
                         versions = {**self.link_versions, lid: revision}
                         await self.store.exchange("links", {"revision": revision, "links": links, "versions": versions,
-                                                  "report": self.link_report, "lastStarted": self.last_link_started})
+                                                  "report": self.link_report, "lastStarted": self.last_link_started,
+                                                  "providerChecks": self.provider_checks})
                         self.links, self.link_versions = links, versions
                     return {"source": clean, "url": link, "provider": provider}
-                raise ValueError("The active converters did not return a verified link for that seller listing.")
+                raise issue or ValueError("The active converters did not return a verified link for that seller listing.")
 
     async def convert_links(self, candidates, revision, providers, force):
         self.link_report = {"status": "running", "mode": "replace_all" if force else "fill_pending",
                             "total": len(candidates), "checked": 0, "replaced": 0, "failed": 0, "unavailable": [],
                             "startedAt": datetime.now(timezone.utc).isoformat()}
         unavailable = self.link_report["unavailable"]
+        failures = {provider: 0 for provider in providers}
+        successful = set()
         next_request = time.monotonic()
         try:
             async with (asyncio.timeout(800),
                         httpx.AsyncClient(timeout=6, trust_env=False, follow_redirects=False) as client):
                 for row in candidates:
+                    if self.stop_conversion:
+                        break
                     if revision != self.settings.get("affiliateRevision") or not self.settings.get("providers"):
                         self.link_report["status"] = "settings_changed"
                         return
@@ -329,18 +381,31 @@ class Collection:
                                 self.links[row["id"]] = link
                                 self.link_versions[row["id"]] = revision
                                 self.link_report["replaced"] += 1
+                                if provider not in successful:
+                                    self.provider_status(provider, result=link)
+                                    successful.add(provider)
+                                failures[provider] = 0
                                 break
+                            issue = ConversionError("no_link", "The provider answered without a verified affiliate link.")
+                        except ConversionError as exc:
+                            issue = exc
                         except httpx.HTTPStatusError as exc:
-                            if exc.response.status_code in (401, 403, 429):
-                                unavailable.append(provider)
+                            issue = http_issue(exc.response.status_code)
                         except (httpx.HTTPError, ValueError, AttributeError):
-                            pass
+                            issue = ConversionError("unreachable", "The provider or its redirect could not be reached.")
+                        failures[provider] += 1
+                        self.link_report.setdefault("providerIssues", {})[provider] = str(issue)
+                        if provider not in successful or issue.code in ("auth", "limited"):
+                            self.provider_status(provider, issue=issue)
+                        if failures[provider] >= 3 or issue.code in ("auth", "limited"):
+                            unavailable.append(provider)
                     else:
                         self.link_report["failed"] += 1
                     self.link_report["checked"] += 1
                     if self.link_report["checked"] % 25 == 0:
                         await self.save_links(revision)
-            self.link_report["status"] = "partial" if unavailable or self.link_report["failed"] else "complete"
+            self.link_report["status"] = ("stopped" if self.stop_conversion else
+                                          "partial" if unavailable or self.link_report["failed"] else "complete")
         except TimeoutError:
             self.link_report["status"] = "partial"
         except StorageError as exc:
