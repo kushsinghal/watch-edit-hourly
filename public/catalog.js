@@ -6,9 +6,9 @@ const checkTime = new Intl.DateTimeFormat('en-IN', {
   day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Kolkata',
 });
 const tiers = {
-  all: { label: 'All watches', matches: () => true },
-  '50': { label: '50% back', matches: item => item.verified && item.pct >= 45 && item.pct <= 60 },
-  '90': { label: 'Jackpot 90% back', matches: item => item.verified && item.pct >= 80 },
+  all: { label: 'All Watches', matches: () => true },
+  '50': { label: '50% Back', range: '45–60%', matches: item => item.verified && item.pct >= 45 && item.pct <= 60 },
+  '90': { label: '90% Jackpot', range: '80%+', matches: item => item.verified && item.pct >= 80 },
 };
 const tierOrder = ['all', '50', '90'];
 const groups = [
@@ -24,8 +24,8 @@ const brandSearch = $('#brand-search');
 const brandMenu = $('#brand-menu');
 const sort = $('#sort');
 const products = $('#products');
-const skeleton = $('#deal-template');
-const filters = { tier: 'all', categories: new Set(), brand: '', search: '', sort: 'price', page: 1 };
+const template = $('#deal-template');
+const filters = { tier: 'all', categories: new Set(), brand: '', search: '', sort: 'effective', batches: 1 };
 let catalog = [];
 let brands = [];
 let phase = 'loading';
@@ -35,6 +35,16 @@ let pending = false;
 let lastPayload = '';
 let searchTimer;
 let adminVisible = false;
+const coinChoice = $('#coin-value');
+try {
+  const saved = localStorage.getItem('watch-edit-coin-value');
+  if ([...coinChoice.options].some(option => option.value === saved)) coinChoice.value = saved;
+} catch { /* Use the displayed default when storage is unavailable. */ }
+let coinValue = Number(coinChoice.value);
+
+function effectivePrice(item) {
+  return Math.max(0, Math.round((item.price - item.coins * coinValue) * 100) / 100);
+}
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -90,9 +100,14 @@ function watchImage(node, src, alt, high = false) {
   node.alt = alt;
   const large = src.replace(/\/(?:400|416)\/(?:400|416)\//, '/832/832/');
   node.onerror = () => {
-    if (high && node.getAttribute('src') !== src) node.src = src;
-    else node.hidden = true;
+    node.onerror = () => { node.hidden = true; };
+    node.removeAttribute('srcset');
+    node.src = src;
   };
+  if (!high && src !== large) {
+    node.sizes = '(max-width: 700px) 45vw, (max-width: 1360px) 22vw, 300px';
+    node.srcset = src + ' 400w, ' + large + ' 832w';
+  }
   node.src = high ? large : src;
 }
 
@@ -124,60 +139,59 @@ function linkPhoto(photo, item) {
   }
 }
 
+function showMath(box, item) {
+  box.hidden = false;
+  $('.price-row strong', box).textContent = currency.format(item.price);
+  const mrp = $('.price-row del', box);
+  mrp.hidden = !(item.mrp > item.price);
+  mrp.textContent = mrp.hidden ? '' : 'MRP ' + currency.format(item.mrp);
+  $('.earned', box).textContent = '+' + number.format(item.coins) + ' SuperCoins earned';
+  $('.estimate strong', box).textContent = currency.format(effectivePrice(item));
+  $('.basis', box).textContent = 'At ' + coinChoice.selectedOptions[0].textContent + ' per coin';
+}
+
 function dealCard(item) {
-  const node = skeleton.content.firstElementChild.cloneNode(true);
+  const node = template.content.firstElementChild.cloneNode(true);
+  const link = $('.deal-link', node);
+  if (item.url) link.href = item.url;
+  else $('.deal-cta', node).hidden = true;
   watchImage($('img', node), item.image, item.title);
   dealBadges(node, item);
   $('.brand-name', node).textContent = item.brand;
   $('h3', node).textContent = item.model;
   $('h3', node).title = item.title;
   $('.spec', node).textContent = item.spec;
+  $('.spec', node).hidden = !item.spec;
   $('.unverified', node).hidden = item.verified;
   if (item.verified) {
-    $('.math', node).hidden = false;
-    $('.price-row strong', node).textContent = currency.format(item.price);
-    const mrp = $('.price-row del', node);
-    mrp.hidden = !(item.mrp > item.price);
-    mrp.textContent = mrp.hidden ? '' : currency.format(item.mrp);
-    $('.earned', node).textContent = '+' + number.format(item.coins) + ' SuperCoins earned';
+    showMath($('.math', node), item);
     showChecked($('.checked-at', node), item.at);
   }
-  linkPhoto($('.deal-photo', node), item);
   $('.link-pending', node).hidden = !adminVisible || item.affiliate || !item.verified;
   return node;
 }
 
 function spotlight() {
-  const verified = catalog.filter(item => item.verified);
-  $('#hero-eyebrow').textContent = verified.length ? 'VERIFIED FLIPKART WATCH DEALS · ' + number.format(verified.length) + ' LIVE OFFERS' : 'FLIPKART WATCH COLLECTION';
-  $('#hero-cta').textContent = verified.length ? 'Explore ' + number.format(verified.length) + ' deals' : 'Explore the collection';
-  const bestPct = verified.reduce((best, item) => Math.max(best, item.pct), 0);
-  const headlinePct = Math.min(90, Math.floor(bestPct));
-  $('#hero-promise').textContent = headlinePct ? 'Up to ' + headlinePct + '% back in SuperCoins.' : 'Make every SuperCoin count.';
-  const item = verified.filter(item => item.image).sort((a, b) => Number(Boolean(b.url)) - Number(Boolean(a.url)) ||
-    b.pct - a.pct || b.discount - a.discount || a.price - b.price)[0];
-  const value = $('#spotlight-value');
-  value.hidden = !item;
-  linkPhoto($('.spotlight-photo'), item);
-  if (!item) {
-    const photo = $('#spotlight-image');
-    watchImage(photo, photo.dataset.fallback, 'Titan Edge watch with a black dial');
-    $('#spotlight-label').textContent = 'FEATURED WATCH';
-    $('#spotlight-title').textContent = 'Titan Edge';
-    $('#spotlight-spec').textContent = 'Black dial · Leather strap';
-    $('#spotlight-discount').hidden = true;
-    $('#spotlight-tier').hidden = true;
-    return;
+  const item = catalog.filter(item => item.verified && item.image).sort((a, b) =>
+    Number(Boolean(b.url)) - Number(Boolean(a.url)) || b.pct - a.pct || b.discount - a.discount || a.price - b.price)[0];
+  const feature = $('#spotlight');
+  const box = $('#spotlight-value');
+  const photo = $('#spotlight-image');
+  linkPhoto($('.spotlight-photo', feature), item);
+  $('.feature-badges', feature).hidden = !item;
+  box.hidden = !item;
+  $('#spotlight-label').textContent = item ? 'Verified spotlight' : 'From the collection';
+  $('#spotlight-brand').textContent = item?.brand || 'Titan';
+  $('#spotlight-title').textContent = item?.model || 'Edge';
+  $('#spotlight-spec').textContent = item ? item.spec : 'Black dial · Leather strap';
+  $('#spotlight-spec').hidden = !$('#spotlight-spec').textContent;
+  watchImage(photo, item?.image || photo.dataset.fallback, item?.title || 'Titan Edge black dial watch', true);
+  if (item) {
+    dealBadges(feature, item);
+    showMath(box, item);
+    showChecked($('.checked-at', box), item.at);
   }
-  watchImage($('#spotlight-image'), item.image, item.title, true);
-  dealBadges($('#spotlight'), item);
-  $('#spotlight-label').textContent = 'VERIFIED SPOTLIGHT';
-  $('#spotlight-title').textContent = item.title;
-  $('#spotlight-spec').textContent = item.spec || item.brand;
-  $('strong', value).textContent = currency.format(item.price);
-  showChecked($('.checked-at', value), item.at);
 }
-
 
 function readUrl() {
   const params = new URLSearchParams(location.search);
@@ -186,21 +200,21 @@ function readUrl() {
   filters.categories = new Set(params.getAll('category').filter(key => Object.hasOwn(categoryLabels, key)));
   filters.brand = params.get('brand') || '';
   filters.search = params.get('q') || '';
-  filters.sort = [...sort.options].some(option => option.value === params.get('sort')) ? params.get('sort') : 'price';
-  filters.page = Math.max(1, Math.min(10000, Number.parseInt(params.get('page'), 10) || 1));
+  filters.sort = [...sort.options].some(option => option.value === params.get('sort')) ? params.get('sort') : 'effective';
+  filters.batches = Math.max(1, Math.min(10000, Number.parseInt(params.get('show') || params.get('page'), 10) || 1));
   search.value = filters.search;
   sort.value = filters.sort;
 }
 
 function writeUrl(push = false, hash = location.hash) {
   const url = new URL(location.href);
-  for (const key of ['tier', 'category', 'brand', 'q', 'sort', 'page', 'watch', 'reward']) url.searchParams.delete(key);
+  for (const key of ['tier', 'category', 'brand', 'q', 'sort', 'page', 'show', 'watch', 'reward']) url.searchParams.delete(key);
   if (filters.tier !== 'all') url.searchParams.set('tier', filters.tier);
   for (const category of filters.categories) url.searchParams.append('category', category);
   if (filters.brand) url.searchParams.set('brand', filters.brand);
   if (filters.search) url.searchParams.set('q', filters.search);
-  if (filters.sort !== 'price') url.searchParams.set('sort', filters.sort);
-  if (filters.page > 1) url.searchParams.set('page', filters.page);
+  if (filters.sort !== 'effective') url.searchParams.set('sort', filters.sort);
+  if (filters.batches > 1) url.searchParams.set('show', filters.batches);
   url.hash = hash;
   if (url.href !== location.href) history[push ? 'pushState' : 'replaceState'](null, '', url);
 }
@@ -213,7 +227,7 @@ function jumpToCollection() {
 
 function change(update, { push = true } = {}) {
   update();
-  filters.page = 1;
+  filters.batches = 1;
   writeUrl(push);
   render();
 }
@@ -224,7 +238,7 @@ function reset() {
     filters.categories.clear();
     filters.brand = '';
     search.value = filters.search = '';
-    sort.value = filters.sort = 'price';
+    sort.value = filters.sort = 'effective';
   });
 }
 
@@ -236,13 +250,15 @@ function chip(label, active, update, className) {
 
 function updateTiers() {
   const list = $('#tiers');
-  const counts = Object.fromEntries(Object.entries(tiers).map(([key, definition]) => [key, catalog.filter(definition.matches).length]));
+  const matching = catalog.filter(matchesOtherFilters);
+  const counts = Object.fromEntries(tierOrder.map(key => [key, matching.filter(tiers[key].matches).length]));
   if (!list.children.length) {
-    for (const key of ['all', '50', '90']) {
+    for (const key of tierOrder) {
       const definition = tiers[key];
       const node = chip('', false, () => change(() => { filters.tier = key; }), 'tier tier-' + key);
       node.dataset.tier = key;
       node.append(element('span', definition.label, 'tier-label'), element('span', '', 'tier-count'));
+      if (definition.range) node.append(element('small', '(' + definition.range + ')', 'tier-range'));
       list.append(node);
     }
   }
@@ -296,11 +312,11 @@ function activeFilters() {
     node.setAttribute('aria-label', 'Remove filter: ' + label);
     return node;
   }));
-  if (tags.length) filtersBar.append(button('Clear all', reset, 'clear-filters'));
+  if (tags.length) filtersBar.append(button('Clear filters', reset, 'clear-filters'));
 }
 
-function matches(item) {
-  if (!tiers[filters.tier].matches(item) || (filters.brand && filters.brand !== item.brand)) return false;
+function matchesOtherFilters(item) {
+  if (filters.brand && filters.brand !== item.brand) return false;
   if (!filters.search.toLowerCase().split(/\s+/).every(word => item.search.includes(word))) return false;
   return groups.every(group => {
     const groupFilters = Object.keys(group).filter(key => filters.categories.has(key));
@@ -309,36 +325,38 @@ function matches(item) {
 }
 
 const compare = {
+  effective: (a, b) => a.verified && b.verified ? effectivePrice(a) - effectivePrice(b) || a.price - b.price : 0,
   price: (a, b) => (a.price ?? Infinity) - (b.price ?? Infinity),
   reward: (a, b) => (b.pct || 0) - (a.pct || 0),
   discount: (a, b) => b.discount - a.discount,
   latest: (a, b) => b.at.localeCompare(a.at),
 };
 
-function pageControls(pages, first, last, count) {
-  $('#pagination').hidden = pages < 2;
-  $('#page-count').textContent = 'Showing ' + number.format(first) + '–' + number.format(last) + ' of ' + number.format(count);
-  function pageButton(target, text, label) {
-    const node = button(text, () => {
-      filters.page = target;
-      writeUrl(true, '#collection');
-      render();
-      jumpToCollection();
-    }, 'page-button');
-    node.disabled = target < 1 || target > pages || target === filters.page;
-    node.setAttribute('aria-label', label);
-    if (target === filters.page) node.setAttribute('aria-current', 'page');
-    return node;
-  }
-  const entries = [pageButton(filters.page - 1, '←', 'Previous page')];
-  const nearby = [...new Set([1, filters.page - 1, filters.page, filters.page + 1, pages])].filter(page => page >= 1 && page <= pages).sort((a, b) => a - b);
-  nearby.forEach((page, i) => {
-    if (i && page - nearby[i - 1] > 1) entries.push(element('span', '…'));
-    entries.push(pageButton(page, String(page), 'Page ' + page));
-  });
-  entries.push(pageButton(filters.page + 1, '→', 'Next page'));
-  $('#page-buttons').replaceChildren(...entries);
+function matchingWatches() {
+  return catalog.filter(item => tiers[filters.tier].matches(item) && matchesOtherFilters(item))
+    .sort((a, b) => Number(b.verified) - Number(a.verified) || compare[filters.sort](a, b) || a.model.localeCompare(b.model));
 }
+
+function showProgress(total, visible) {
+  $('#load-area').hidden = total === 0;
+  $('#page-count').textContent = 'Showing ' + number.format(visible) + ' of ' + number.format(total) + (total === 1 ? ' watch' : ' watches');
+  const remaining = total - visible;
+  $('#load-more').hidden = remaining <= 0;
+  $('#load-more').textContent = 'Load ' + Math.min(size, remaining) + ' More';
+}
+
+$('#load-more').addEventListener('click', () => {
+  const matches = matchingWatches();
+  const previous = products.children.length;
+  const more = matches.slice(previous, previous + size).map(dealCard);
+  if (!more.length) return;
+  products.append(...more);
+  filters.batches += 1;
+  writeUrl();
+  showProgress(matches.length, previous + more.length);
+  const firstLink = more[0].querySelector('a[href]');
+  if (firstLink) firstLink.focus({ preventScroll: true });
+});
 
 function drawSkeletons() {
   const placeholders = Array.from({ length: 8 }, () => {
@@ -356,26 +374,23 @@ function render() {
   updateTiers();
   updateCategories();
   $('#brand-label').textContent = filters.brand || 'All brands';
-  $('#brand-label').textContent = filters.brand || 'All brands';
   activeFilters();
   if (phase === 'loading') {
     drawSkeletons();
     return;
   }
-  const shown = catalog.filter(matches).sort((a, b) => Number(b.verified) - Number(a.verified) || compare[filters.sort](a, b) || a.model.localeCompare(b.model));
-  const pages = Math.max(1, Math.ceil(shown.length / size));
-  if (phase === 'ready' && filters.page > pages) {
-    filters.page = pages;
-  writeUrl();
+  const shown = matchingWatches();
+  const maxBatches = Math.max(1, Math.ceil(shown.length / size));
+  if (phase === 'ready' && filters.batches > maxBatches) {
+    filters.batches = maxBatches;
+    writeUrl();
   }
-  const start = (filters.page - 1) * size;
-  const visible = shown.slice(start, start + size);
+  const visible = shown.slice(0, filters.batches * size);
   products.replaceChildren(...visible.map(dealCard));
   products.setAttribute('aria-busy', 'false');
-  const verifiedOnly = shown.every(item => item.verified);
-  $('#result-count').textContent = shown.length ? 'Showing ' + number.format(visible.length) + ' of ' + number.format(shown.length) +
-    (verifiedOnly ? ' verified ' : ' ') + (shown.length === 1 ? 'watch' : 'watches') : '';
-  pageControls(pages, start + 1, start + visible.length, shown.length);
+  $('#result-count').textContent = number.format(shown.length) +
+    (shown.length && shown.every(item => item.verified) ? ' verified ' : ' ') + (shown.length === 1 ? 'watch' : 'watches');
+  showProgress(shown.length, visible.length);
 
   const empty = $('#empty');
   const hasFilters = filters.tier !== 'all' || filters.categories.size || filters.brand || filters.search;
@@ -432,6 +447,18 @@ search.addEventListener('input', () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => change(() => { filters.search = search.value.trim(); }, { push: false }), 100);
 });
+coinChoice.addEventListener('change', () => {
+  coinValue = Number(coinChoice.value);
+  try { localStorage.setItem('watch-edit-coin-value', coinChoice.value); } catch { /* Keep this visit's selection. */ }
+  spotlight();
+  filters.batches = 1;
+  writeUrl();
+  render();
+});
+$('#back-top').addEventListener('click', jumpToCollection);
+new IntersectionObserver(([entry]) => {
+  $('#back-top').hidden = entry.isIntersecting || entry.boundingClientRect.bottom >= 0;
+}).observe($('.section-head'));
 sort.addEventListener('change', () => change(() => { filters.sort = sort.value; }));
 brandSearch.addEventListener('input', renderBrandOptions);
 brandMenu.addEventListener('toggle', () => {
