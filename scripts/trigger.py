@@ -32,6 +32,9 @@ for attempt in range(4):
         if not health.get("configured"):
             print("Hourly checker is waiting for its dedicated Flipkart account settings.")
             raise SystemExit(0)
+        schedule = request("/api/refresh")
+        if "intervalMinutes" in schedule:
+            print("Configured watch check interval (minutes):", schedule["intervalMinutes"])
         result = request("/api/refresh", "POST")
         break
     except urllib.error.HTTPError as exc:

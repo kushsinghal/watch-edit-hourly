@@ -1,6 +1,7 @@
 """Independent watch collection. Scheduled scans and authenticated triggers share the same interval and lock."""
 
 import asyncio
+import hashlib
 import hmac
 import json
 import logging
@@ -534,6 +535,11 @@ async def deals(request: Request):
 
 
 def authorized(request):
+    digest = os.getenv("REFRESH_SECRET_SHA256", "")
+    if digest:
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        return (scheme.lower() == "bearer" and bool(token)
+                and hmac.compare_digest(hashlib.sha256(token.encode()).hexdigest(), digest))
     secret = os.getenv("REFRESH_SECRET", "")
     return bool(secret) and hmac.compare_digest(
         request.headers.get("authorization", "").encode(), ("Bearer " + secret).encode()

@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import os
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -58,6 +59,16 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
             affiliate = await self.client.post("/api/affiliate-refresh")
             self.assertEqual([missing.status_code, wrong.status_code, status.status_code, affiliate.status_code], [401] * 4)
             start.assert_not_awaited()
+
+    async def test_rotated_scheduler_credential(self):
+        digest = hashlib.sha256(b"new-scheduler-secret").hexdigest()
+        with patch.dict(os.environ, {"REFRESH_SECRET_SHA256": digest}):
+            for token in ("test-refresh-secret", digest):
+                response = await self.client.get("/api/refresh", headers={"Authorization": "Bearer " + token})
+                self.assertEqual(response.status_code, 401)
+            response = await self.client.get("/api/refresh", headers={"Authorization": "Bearer new-scheduler-secret"})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["intervalMinutes"], 60)
 
     async def test_overlapping_authenticated_triggers_run_once_per_hour(self):
         gate = asyncio.Event()
