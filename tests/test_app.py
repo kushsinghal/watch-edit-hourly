@@ -15,7 +15,7 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
         self.collection = server.Collection()
         self.patch_collection = patch.object(server, "collection", self.collection)
         self.patch_collection.start()
-        self.patch_env = patch.dict(os.environ, {"FK_COOKIE": "session=dedicated-test-cookie", "REFRESH_SECRET": "test-refresh-secret"})
+        self.patch_env = patch.dict(os.environ, {"FK_COOKIE": "session=dedicated-test-cookie", "REFRESH_SECRET": "test-refresh-secret", "WATCH_ADMIN_ID": "admin", "WATCH_ADMIN_PASSWORD": "test-password"})
         self.patch_env.start()
         self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url="http://test")
 
@@ -32,11 +32,23 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_public_reads_never_start_a_scan(self):
         with patch.object(self.collection, "start", new=AsyncMock(side_effect=AssertionError("A public read started a scan"))):
-            replies = await asyncio.gather(*(self.client.get("/api/deals") for _ in range(5)))
+            replies = await asyncio.gather(*(self.client.get("/") for _ in range(5)))
             health = await self.client.get("/api/health")
         self.assertTrue(all(reply.status_code == 200 for reply in replies))
         self.assertEqual(health.status_code, 200)
         self.assertIsNone(self.collection.task)
+
+    async def test_private_catalog_and_public_html(self):
+        response = await self.client.get("/api/deals")
+        self.assertEqual(response.status_code, 401)
+        guest = await self.client.get("/")
+        self.assertIn('"items":[]', guest.text)
+        self.assertNotIn(server.WATCHES[0]["listingId"], guest.text)
+        self.assertEqual(guest.headers["access-control-allow-origin"], server.STOREFRONT)
+        self.collection.settings["showUnverified"] = True
+        guest = await self.client.get("/")
+        self.assertIn(server.WATCHES[0]["listingId"], guest.text)
+        self.assertNotIn('"productId":', guest.text)
 
     async def test_refresh_requires_the_configured_secret(self):
         with patch.object(self.collection, "start", new=AsyncMock()) as start:
@@ -101,7 +113,7 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
             {"id": stale["listingId"], "verifiedAt": (now - timedelta(minutes=76)).isoformat(),
              "price": 1000, "coins": 990, "seller": "RetailNet"},
         ]
-        reply = await self.client.get("/api/deals")
+        reply = await self.client.get("/api/deals", auth=("admin", "test-password"))
         payload = reply.json()
         by_lid = {item["id"]: item for item in payload["items"]}
         self.assertEqual(payload["verifiedCount"], 1)
@@ -112,7 +124,7 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_all_imported_watches_are_browsable_before_login(self):
         with patch.dict(os.environ, {"FK_COOKIE": ""}):
-            payload = (await self.client.get("/api/deals")).json()
+            payload = (await self.client.get("/api/deals", auth=("admin", "test-password"))).json()
         self.assertEqual(payload["status"], "not_configured")
         self.assertFalse(payload["showUnverified"])
         self.assertEqual(payload["total"], 285)
@@ -134,7 +146,7 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
             {"id": "LSTWATUNKNOWN00000000", "verifiedAt": datetime.now(timezone.utc).isoformat(),
              "price": 1000, "coins": 990, "seller": "Another seller"},
         ]
-        payload = (await self.client.get("/api/deals")).json()
+        payload = (await self.client.get("/api/deals", auth=("admin", "test-password"))).json()
         row = next(item for item in payload["items"] if item["id"] == candidate["listingId"])
         self.assertEqual(payload["total"], 285)
         self.assertEqual(payload["verifiedCount"], 1)
@@ -151,16 +163,16 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
         self.collection.settings = {"affiliateRevision": "saved", "providers": {"Sankmo": "token"}}
         self.collection.link_revision = "saved"
         self.collection.links = {lid: "https://fkrt.site/owner-link"}
-        payload = (await self.client.get("/api/deals")).json()
+        payload = (await self.client.get("/api/deals", auth=("admin", "test-password"))).json()
         row = next(item for item in payload["items"] if item["id"] == lid)
         self.assertEqual(row["url"], "https://fkrt.site/owner-link")
         self.assertIsNone(row["price"])
         self.collection.settings["affiliateRevision"] = "changed"
-        payload = (await self.client.get("/api/deals")).json()
+        payload = (await self.client.get("/api/deals", auth=("admin", "test-password"))).json()
         self.assertEqual(next(item for item in payload["items"] if item["id"] == lid)["url"], "https://fkrt.site/owner-link")
 
     async def test_catalog_brand_prefers_watch_title_over_incorrect_source_brand(self):
-        payload = (await self.client.get("/api/deals")).json()
+        payload = (await self.client.get("/api/deals", auth=("admin", "test-password"))).json()
         row = next(item for item in payload["items"] if item["productId"] == "WATEHRK7DVJVWRMP")
         self.assertEqual(row["brand"], "Fossil")
 
@@ -171,7 +183,7 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(server, "WATCHES", [bad, unsafe_image]):
             self.collection.items = [{"id": candidate["listingId"], "verifiedAt": datetime.now(timezone.utc).isoformat(),
                                       "price": True, "coins": float("inf"), "seller": "RetailNet"}]
-            payload = (await self.client.get("/api/deals")).json()
+            payload = (await self.client.get("/api/deals", auth=("admin", "test-password"))).json()
         self.assertEqual(payload["total"], 1)
         self.assertEqual(payload["verifiedCount"], 0)
         self.assertIsNone(payload["items"][0]["image"])

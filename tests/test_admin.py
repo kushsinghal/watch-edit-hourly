@@ -42,7 +42,7 @@ class AdminTests(unittest.IsolatedAsyncioTestCase):
                     response = await client.put("/api/admin/settings", json=content,
                                                 headers={**auth, "X-Watch-Admin": "control-room"})
                     self.assertEqual(response.status_code, 200, response.text)
-                    public = await client.get("/api/deals")
+                    public = await client.get("/api/deals", headers=auth)
                     self.assertTrue(public.json()["showUnverified"])
                     for secret in ("fixture-second", "fixture-provider-token", "session=original"):
                         self.assertNotIn(secret, response.text)

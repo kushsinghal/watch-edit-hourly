@@ -1,6 +1,6 @@
-# The Watch Edit
+# Dialfolio
 
-An independent watch catalog for a free Render trial. Its 285 watch models are always browsable with names, photos and exact product links. Current prices and rewards appear after a signed-in hourly check confirms the exact listing, delivery stock and at least 45% SuperCoins at the returned price.
+An independent watch catalog for a free Render trial. Shoppers browse published watch offers at https://dialfolio-india.onrender.com/. The original web service hosts the Control Room and scheduler. Current prices and rewards appear after a signed-in hourly check confirms the exact listing, delivery stock and at least 45% SuperCoins at the returned price.
 
 ## Run
 
@@ -36,7 +36,7 @@ or replace one from an existing Flipkart or affiliate URL. Conversion starts
 with the clean, exact listing. Shoppers open the regular Flipkart URL until a
 verified affiliate link is ready.
 
-Use the free web service in `render.yaml`. Keep one worker because the catalog and hourly lock live in that process. Page visits read the saved snapshot. The service accepts checks only through `POST /api/refresh` with `Authorization: Bearer <REFRESH_SECRET>`.
+Use the free web service in `render.yaml`. Keep one worker because the catalog and hourly lock live in that process. Page visits read the saved snapshot. The service runs due checks while awake. An external scheduler can also wake it through `POST /api/refresh` with `Authorization: Bearer <REFRESH_SECRET>`.
 
 Older deployments can still read existing dedicated Flipkart sessions from Render's environment settings.
 

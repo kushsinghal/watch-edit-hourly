@@ -15,11 +15,11 @@ from urllib.parse import urlsplit
 
 import httpx
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from lib.accounts import AccountPool, AccountSettingsError, load_accounts
-from lib.admin import install_admin
+from lib.admin import NO_CACHE, denied, install_admin
 from lib.affiliate import ConversionError, convert, http_issue, normal_link, resolve_product, valid_short_link
 from lib.flipkart import AuthenticationRequired, CheckUnavailable, check
 from lib.settings import Store, StorageError
@@ -167,7 +167,7 @@ class Collection:
                 return "running"
             if not manual and self.settings.get("paused"):
                 return "paused"
-            if not manual and self.last_started is not None and time.time() - self.last_started < self.interval() - 60:
+            if not manual and self.last_started is not None and time.time() - self.last_started < self.interval():
                 return "already_checked_this_hour" if self.interval() == 3600 else "waiting_for_schedule"
             self.last_started = time.time()
             self.progress = {"checked": 0, "errors": 0, "eligible": 0}
@@ -502,9 +502,35 @@ async def health():
     return {"ok": True, "configured": collection.configured()}
 
 
+STOREFRONT = "https://dialfolio-india.onrender.com"
+SHOP_TEMPLATE = (ROOT / "public/index.html").read_text(encoding="utf-8")
+SHOP_FIELDS = ("title", "brand", "image", "specs", "price", "mrp", "coins", "pct", "verifiedAt", "offerStatus")
+
+
+@app.get("/")
+@app.get("/index.html")
+async def storefront():
+    snapshot = collection.public()
+    watches = []
+    for row in snapshot["items"]:
+        if row["offerStatus"] != "verified" and not snapshot["showUnverified"]:
+            continue
+        card = {key: row[key] for key in SHOP_FIELDS}
+        card["image"] = card["image"] or next(iter(row["gallery"]), None)
+        card["url"] = row["url"] or row["directUrl"]
+        card["affiliate"] = row["affiliate"]
+        watches.append(card)
+    snapshot = {"items": watches, "updatedAt": snapshot["updatedAt"],
+                "showUnverified": snapshot["showUnverified"], "status": snapshot["status"]}
+    data = json.dumps(snapshot, separators=(",", ":")).replace("<", r"\u003c")
+    html = SHOP_TEMPLATE.replace("<!--SHOP_DATA-->", '<script type="application/json" id="shop-data">' + data + '</script>')
+    return HTMLResponse(html, headers={"Cache-Control": "public, max-age=60",
+                                       "Access-Control-Allow-Origin": STOREFRONT})
+
+
 @app.get("/api/deals")
-async def deals():
-    return JSONResponse(collection.public(), headers={"Cache-Control": "public, max-age=60"})
+async def deals(request: Request):
+    return denied(request) or JSONResponse(collection.public(), headers=NO_CACHE)
 
 
 def authorized(request):
@@ -527,7 +553,8 @@ async def refresh(request: Request):
 async def refresh_status(request: Request):
     if not authorized(request):
         return JSONResponse({"error": "Unauthorized"}, status_code=401)
-    return {"running": bool(collection.task and not collection.task.done()), "lastRun": collection.report}
+    return {"running": bool(collection.task and not collection.task.done()), "lastRun": collection.report,
+            "intervalMinutes": collection.interval() // 60}
 
 
 @app.post("/api/affiliate-refresh")

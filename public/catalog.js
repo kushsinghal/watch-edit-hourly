@@ -58,7 +58,7 @@ function safeUrl(value, type) {
 }
 
 function normalize(row) {
-  if (!row || typeof row.title !== 'string' || !/^LSTWAT[A-Z0-9]+$/.test(row.id)) return null;
+  if (!row || typeof row.title !== 'string') return null;
   const specs = row.specs || {};
   const title = row.title.trim();
   const brand = (row.brand || title.split(' ')[0]).trim();
@@ -73,12 +73,12 @@ function normalize(row) {
   const model = title.toLowerCase().startsWith(brand.toLowerCase() + ' ') ? title.slice(brand.length).trim() : title;
   const affiliate = row.affiliate === true ? safeUrl(row.url, 'retailer') : null;
   return {
-    id: row.id, title, model, brand, verified, image: photos[0], spec: subtitle.join(' · '),
+    title, model, brand, verified, image: photos[0], spec: subtitle.join(' · '),
     search: [brand, title, dial, strap, movement].filter(Boolean).join(' ').toLowerCase(),
     categories: new Set(groups.flatMap(group => Object.entries(group).filter(([, [, pattern]]) => pattern.test(hint)).map(([key]) => key))),
     price: row.price, mrp: row.mrp, coins: row.coins, pct: row.pct, at: row.verifiedAt || '',
     discount: verified && row.mrp > row.price ? Math.floor(100 * (1 - row.price / row.mrp) + 1e-8) : 0,
-    url: affiliate || safeUrl(row.directUrl, 'retailer'), affiliate: Boolean(affiliate),
+    url: affiliate || safeUrl(row.url, 'retailer'), affiliate: Boolean(affiliate),
   };
 }
 
@@ -368,13 +368,25 @@ function render() {
   }
 }
 
+const hostedShop = location.origin === 'https://dialfolio-india.onrender.com';
+const catalogPage = hostedShop ? 'https://watch-edit-hourly.onrender.com/' : '/';
+let embedded = document.getElementById('shop-data');
+
 async function refresh() {
   if (pending || document.hidden) return;
   pending = true;
   try {
-    const response = await fetch('/api/deals', { signal: AbortSignal.timeout(30000) });
-    if (!response.ok) throw new Error('Catalog unavailable');
-    const result = await response.json();
+    let data = embedded?.textContent;
+    embedded = null;
+    if (!data) {
+      const response = await fetch(catalogPage, { credentials: 'omit', signal: AbortSignal.timeout(60000) });
+      if (!response.ok) throw new Error('Catalog unavailable');
+      const html = await response.text();
+      const match = html.match(/<script type="application\/json" id="shop-data">([^<]*)<\/script>/);
+      if (!match) throw new Error('Catalog unavailable');
+      data = match[1];
+    }
+    const result = JSON.parse(data);
     if (!Array.isArray(result.items)) throw new Error('Catalog unavailable');
     const signature = JSON.stringify(result);
     if (phase === 'ready' && signature === lastPayload) return;
@@ -430,6 +442,7 @@ $('#empty-reset').addEventListener('click', () => {
 });
 window.addEventListener('popstate', () => { readUrl(); render(); });
 window.addEventListener('pageshow', async () => {
+  if (hostedShop) return;
   try {
     const response = await fetch('/api/admin/visibility', { cache: 'no-store' });
     adminVisible = response.ok && (await response.json()).visible;
