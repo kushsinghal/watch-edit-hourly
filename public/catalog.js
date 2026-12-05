@@ -2,6 +2,9 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const size = 24;
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 });
 const number = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
+const checkTime = new Intl.DateTimeFormat('en-IN', {
+  day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Kolkata',
+});
 const tiers = {
   all: { label: 'All watches', matches: () => true },
   '50': { label: '50% back', matches: item => item.verified && item.pct >= 45 && item.pct <= 60 },
@@ -22,7 +25,7 @@ const brandMenu = $('#brand-menu');
 const sort = $('#sort');
 const products = $('#products');
 const skeleton = $('#deal-template');
-const filters = { tier: 'all', categories: new Set(), brand: '', search: '', sort: 'effective', page: 1 };
+const filters = { tier: 'all', categories: new Set(), brand: '', search: '', sort: 'price', page: 1 };
 let catalog = [];
 let brands = [];
 let phase = 'loading';
@@ -77,7 +80,6 @@ function normalize(row) {
     categories: new Set(groups.flatMap(group => Object.entries(group).filter(([, [, pattern]]) => pattern.test(hint)).map(([key]) => key))),
     price: row.price, mrp: row.mrp, coins: row.coins, pct: row.pct, at: row.verifiedAt || '',
     discount: verified && row.mrp > row.price ? Math.floor(100 * (1 - row.price / row.mrp) + 1e-8) : 0,
-    net: verified ? Math.max(0, Math.round((row.price - row.coins) * 100) / 100) : Infinity,
     url: affiliate || safeUrl(row.directUrl, 'retailer'), affiliate: Boolean(affiliate),
   };
 }
@@ -103,6 +105,25 @@ function dealBadges(container, item) {
   $('span:last-child', reward).textContent = item.verified ? number.format(item.pct) + '% SC back' : '';
 }
 
+function showChecked(time, value) {
+  const stamp = new Date(value);
+  time.hidden = !Number.isFinite(stamp.getTime());
+  if (!time.hidden) {
+    time.dateTime = stamp.toISOString();
+    time.textContent = 'Checked ' + checkTime.format(stamp) + ' IST';
+  }
+}
+
+function linkPhoto(photo, item) {
+  if (item?.url) {
+    photo.href = item.url;
+    photo.setAttribute('aria-label', 'Open ' + item.title + ' on Flipkart (new tab)');
+  } else {
+    photo.removeAttribute('href');
+    photo.removeAttribute('aria-label');
+  }
+}
+
 function dealCard(item) {
   const node = skeleton.content.firstElementChild.cloneNode(true);
   watchImage($('img', node), item.image, item.title);
@@ -119,15 +140,9 @@ function dealCard(item) {
     mrp.hidden = !(item.mrp > item.price);
     mrp.textContent = mrp.hidden ? '' : currency.format(item.mrp);
     $('.earned', node).textContent = '+' + number.format(item.coins) + ' SuperCoins earned';
-    $('.net strong', node).textContent = currency.format(item.net);
+    showChecked($('.checked-at', node), item.at);
   }
-  const link = $('.retailer', node);
-  link.hidden = !item.url;
-  if (item.url) {
-    link.href = item.url;
-    link.setAttribute('aria-label', 'View on Flipkart: ' + item.title);
-    node.classList.add('linked');
-  }
+  linkPhoto($('.deal-photo', node), item);
   $('.link-pending', node).hidden = !adminVisible || item.affiliate || !item.verified;
   return node;
 }
@@ -140,12 +155,10 @@ function spotlight() {
   const headlinePct = Math.min(90, Math.floor(bestPct));
   $('#hero-promise').textContent = headlinePct ? 'Up to ' + headlinePct + '% back in SuperCoins.' : 'Make every SuperCoin count.';
   const item = verified.filter(item => item.image).sort((a, b) => Number(Boolean(b.url)) - Number(Boolean(a.url)) ||
-    b.pct - a.pct || b.discount - a.discount || a.net - b.net)[0];
+    b.pct - a.pct || b.discount - a.discount || a.price - b.price)[0];
   const value = $('#spotlight-value');
-  const link = $('#spotlight-link');
   value.hidden = !item;
-  link.hidden = !item?.url;
-  $('#spotlight').classList.toggle('linked', Boolean(item?.url));
+  linkPhoto($('.spotlight-photo'), item);
   if (!item) {
     const photo = $('#spotlight-image');
     watchImage(photo, photo.dataset.fallback, 'Titan Edge watch with a black dial');
@@ -161,8 +174,8 @@ function spotlight() {
   $('#spotlight-label').textContent = 'VERIFIED SPOTLIGHT';
   $('#spotlight-title').textContent = item.title;
   $('#spotlight-spec').textContent = item.spec || item.brand;
-  $('strong', value).textContent = currency.format(item.net);
-  if (item.url) link.href = item.url;
+  $('strong', value).textContent = currency.format(item.price);
+  showChecked($('.checked-at', value), item.at);
 }
 
 
@@ -173,7 +186,7 @@ function readUrl() {
   filters.categories = new Set(params.getAll('category').filter(key => Object.hasOwn(categoryLabels, key)));
   filters.brand = params.get('brand') || '';
   filters.search = params.get('q') || '';
-  filters.sort = [...sort.options].some(option => option.value === params.get('sort')) ? params.get('sort') : 'effective';
+  filters.sort = [...sort.options].some(option => option.value === params.get('sort')) ? params.get('sort') : 'price';
   filters.page = Math.max(1, Math.min(10000, Number.parseInt(params.get('page'), 10) || 1));
   search.value = filters.search;
   sort.value = filters.sort;
@@ -186,7 +199,7 @@ function writeUrl(push = false, hash = location.hash) {
   for (const category of filters.categories) url.searchParams.append('category', category);
   if (filters.brand) url.searchParams.set('brand', filters.brand);
   if (filters.search) url.searchParams.set('q', filters.search);
-  if (filters.sort !== 'effective') url.searchParams.set('sort', filters.sort);
+  if (filters.sort !== 'price') url.searchParams.set('sort', filters.sort);
   if (filters.page > 1) url.searchParams.set('page', filters.page);
   url.hash = hash;
   if (url.href !== location.href) history[push ? 'pushState' : 'replaceState'](null, '', url);
@@ -211,7 +224,7 @@ function reset() {
     filters.categories.clear();
     filters.brand = '';
     search.value = filters.search = '';
-    sort.value = filters.sort = 'effective';
+    sort.value = filters.sort = 'price';
   });
 }
 
@@ -296,7 +309,7 @@ function matches(item) {
 }
 
 const compare = {
-  effective: (a, b) => (a.net - b.net) || (b.pct || 0) - (a.pct || 0),
+  price: (a, b) => (a.price ?? Infinity) - (b.price ?? Infinity),
   reward: (a, b) => (b.pct || 0) - (a.pct || 0),
   discount: (a, b) => b.discount - a.discount,
   latest: (a, b) => b.at.localeCompare(a.at),

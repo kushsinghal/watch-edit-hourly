@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f7f6f2">
-  <meta name="description" content="Compare verified Flipkart watch deals, SuperCoin rewards and effective prices.">
+  <meta name="description" content="Compare verified Flipkart watch prices, discounts and SuperCoin rewards.">
   <title>The Watch Edit | Verified Flipkart Watch Deals</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/catalog.css?v=7">
-  <script src="/catalog.js?v=7" defer></script>
+  <link rel="stylesheet" href="/catalog.css?v=8">
+  <script src="/catalog.js?v=8" defer></script>
 </head>
 <body>
   <a class="skip" href="#collection">Skip to collection</a>
@@ -30,18 +30,18 @@
       <div class="hero-copy">
         <p class="eyebrow" id="hero-eyebrow">FLIPKART WATCH COLLECTION</p>
         <h1 id="hero-title">Find your next watch.<br><em id="hero-promise">Make every SuperCoin count.</em></h1>
-        <p class="hero-description">Compare verified prices and earn-back offers. See the amount you pay and the effective cost after rewards.</p>
+        <p class="hero-description">Compare verified watch prices, discounts, and SuperCoin rewards. Tap a watch photo to open it on Flipkart.</p>
         <a href="#collection" class="button hero-button"><span id="hero-cta">Explore the collection</span> <span aria-hidden="true">↓</span></a>
       </div>
       <div class="spotlight" id="spotlight">
-        <div class="spotlight-photo">
+        <a class="spotlight-photo" target="_blank" rel="nofollow noopener noreferrer sponsored">
           <img id="spotlight-image" alt="Titan Edge watch with a black dial" src="https://rukmini1.flixcart.com/image/832/832/xif0q/watch/m/u/y/-original-imahz8y2z9gsxw68.jpeg?q=80" width="480" height="480" fetchpriority="high">
           <span class="discount" id="spotlight-discount" hidden></span>
           <span class="reward" id="spotlight-tier" hidden><span class="coin" aria-hidden="true">S</span><span></span></span>
-        </div>
+        </a>
         <div class="spotlight-caption">
           <div><p class="eyebrow" id="spotlight-label">FEATURED WATCH</p><h2 id="spotlight-title">Titan Edge</h2><p class="spec" id="spotlight-spec">Black dial · Leather strap</p></div>
-          <div class="spotlight-value" id="spotlight-value" hidden><span>Net effective</span><strong></strong><a id="spotlight-link" class="text-link" target="_blank" rel="nofollow noopener noreferrer sponsored" hidden>View on Flipkart ↗</a></div>
+          <div class="spotlight-value" id="spotlight-value" hidden><span>Selling price</span><strong></strong><time class="checked-at" hidden></time></div>
         </div>
       </div>
     </section>
@@ -64,7 +64,7 @@
             </div>
           </details>
           <label class="sort"><span class="sr-only">Sort by</span><select id="sort">
-            <option value="effective">Best effective price</option>
+            <option value="price">Lowest selling price</option>
             <option value="reward">Highest SuperCoin %</option>
             <option value="discount">Highest discount %</option>
             <option value="latest">Latest verified</option>
@@ -82,7 +82,7 @@
     <section class="about" id="about" aria-labelledby="about-title">
       <div class="frame about-inner">
         <div><p class="eyebrow">KNOW YOUR REWARD</p><h2 id="about-title">About SuperCoins</h2></div>
-        <div><p>We estimate the net effective price by valuing earned SuperCoins at ₹1 each and subtracting that amount from the selling price. You pay the selling price at checkout. Reward eligibility and delivery vary by account and pincode.</p><a href="https://www.flipkart.com/supercoin" class="text-link" target="_blank" rel="noopener noreferrer">See Flipkart’s SuperCoin terms ↗</a></div>
+        <div><p>The selling price and SuperCoin reward are shown separately. Flipkart confirms the final price, reward eligibility, and delivery for your account and pincode.</p><a href="https://www.flipkart.com/supercoin" class="text-link" target="_blank" rel="noopener noreferrer">See Flipkart’s SuperCoin terms ↗</a></div>
       </div>
     </section>
   </main>
@@ -95,16 +95,15 @@
 
   <template id="deal-template">
     <article class="deal">
-      <div class="deal-photo"><img width="400" height="400" loading="lazy" decoding="async" alt=""><span class="discount" hidden></span><span class="reward" hidden><span class="coin" aria-hidden="true">S</span><span></span></span></div>
+      <a class="deal-photo" target="_blank" rel="nofollow noopener noreferrer sponsored"><img width="400" height="400" loading="lazy" decoding="async" alt=""><span class="discount" hidden></span><span class="reward" hidden><span class="coin" aria-hidden="true">S</span><span></span></span></a>
       <div class="deal-copy">
         <p class="brand-name"></p><h3></h3><p class="spec"></p>
         <div class="math" hidden>
           <div class="price-row"><strong></strong><del hidden></del></div>
           <p class="earned"></p>
-          <div class="net"><span>Net effective</span><strong></strong></div>
+          <time class="checked-at" hidden></time>
         </div>
         <p class="unverified" hidden>Offer awaiting verification</p>
-        <a class="button retailer" target="_blank" rel="nofollow noopener noreferrer sponsored" hidden>View on Flipkart ↗</a>
         <p class="link-pending" hidden>Affiliate link pending</p>
       </div>
     </article>
