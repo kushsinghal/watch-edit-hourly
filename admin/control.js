@@ -120,6 +120,7 @@ function populate(settings) {
   document.querySelector('#interval').value = settings.intervalHours;
   document.querySelector('#pin').value = settings.pincode;
   document.querySelector('#pause').checked = settings.paused;
+  document.querySelector('#show-unverified').checked = settings.showUnverified;
   accounts.replaceChildren();
   settings.accounts.forEach(accountRow);
   document.querySelector('#migration').hidden = !settings.environmentAccounts || settings.accounts.length === 0;
@@ -150,6 +151,7 @@ form.addEventListener('submit', async event => {
   const body = {
     revision, intervalHours: Number(document.querySelector('#interval').value), pincode: document.querySelector('#pin').value.trim(),
     paused: document.querySelector('#pause').checked, primaryProvider: primary.value || null,
+    showUnverified: document.querySelector('#show-unverified').checked,
     accounts: [...accounts.children].map(row => ({
       index: row.index, label: row.querySelector('.label').value, cookie: row.querySelector('.cookie').value,
       proxy: row.querySelector('.proxy').value, clearProxy: row.querySelector('.clear-proxy').checked,

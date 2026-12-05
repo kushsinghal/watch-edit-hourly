@@ -94,6 +94,7 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict(os.environ, {"FK_COOKIE": ""}):
             payload = (await self.client.get("/api/deals")).json()
         self.assertEqual(payload["status"], "not_configured")
+        self.assertFalse(payload["showUnverified"])
         self.assertEqual(payload["total"], 285)
         self.assertEqual(payload["verifiedCount"], 0)
         self.assertEqual(len({item["id"] for item in payload["items"]}), 285)

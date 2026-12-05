@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex">
   <title>Control Room · The Watch Edit</title>
   <link rel="stylesheet" href="/admin/control.css?v=2">
-  <script src="/admin/control.js?v=2" defer></script>
+  <script src="/admin/control.js?v=3" defer></script>
 </head>
 <body>
   <header><div class="frame"><strong>The Watch Edit</strong><a href="/">View storefront</a></div></header>
@@ -38,6 +38,11 @@
         <p class="help">Paste a signed-in Flipkart request using Copy as cURL, or enter the Cookie header. Leave a saved account’s replacement field empty to keep its session.</p>
         <p id="migration" class="help" hidden>Existing accounts will be saved here when you save settings.</p>
         <div id="accounts"></div>
+      </section>
+      <section aria-labelledby="storefront-title">
+        <h2 id="storefront-title">Storefront visibility</h2>
+        <p class="help">By default the collection shows only watches with fresh, verified offers.</p>
+        <label class="checkbox"><input id="show-unverified" type="checkbox"> Show watches awaiting offer verification</label>
       </section>
     </div>
     <div id="affiliate-panel" role="tabpanel" aria-labelledby="affiliate-tab" hidden>

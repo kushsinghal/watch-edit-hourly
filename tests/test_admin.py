@@ -34,7 +34,7 @@ class AdminTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual((await client.get("/api/admin/settings")).status_code, 401)
                     auth = {"Authorization": "Basic " + base64.b64encode(b"admin:fixture-admin-password").decode()}
                     self.assertEqual((await client.get("/admin", headers=auth)).status_code, 200)
-                    content = {"pincode": "400001", "intervalHours": 2, "paused": True, "accounts": [
+                    content = {"pincode": "400001", "intervalHours": 2, "paused": True, "showUnverified": True, "accounts": [
                         {"index": 0, "label": "First"},
                         {"label": "Second", "cookie": "curl 'https://www.flipkart.com/' -b 'session=fixture-second'"},
                     ], "providers": {"Sankmo": "fixture-provider-token"}}
@@ -43,6 +43,7 @@ class AdminTests(unittest.IsolatedAsyncioTestCase):
                                                 headers={**auth, "X-Watch-Admin": "control-room"})
                     self.assertEqual(response.status_code, 200, response.text)
                     public = await client.get("/api/deals")
+                    self.assertTrue(public.json()["showUnverified"])
                     for secret in ("fixture-second", "fixture-provider-token", "session=original"):
                         self.assertNotIn(secret, response.text)
                         self.assertNotIn(secret, public.text)
@@ -52,6 +53,7 @@ class AdminTests(unittest.IsolatedAsyncioTestCase):
             await restored.restore()
             self.assertEqual(restored.interval(), 7200)
             self.assertEqual(restored.settings["pincode"], "400001")
+            self.assertTrue(restored.settings["showUnverified"])
             self.assertEqual([a.cookie for a in restored.accounts()], ["session=original", "session=fixture-second"])
 
     async def test_render_dashboard_generated_raw_key(self):

@@ -309,6 +309,7 @@ class Collection:
         if self.task and not self.task.done():
             status = "refreshing"
         return {"items": items, "updatedAt": self.updated_at, "status": status,
+                "showUnverified": self.settings.get("showUnverified") is True,
                 "total": len(items), "verifiedCount": sum(item["offerStatus"] == "verified" for item in items)}
 
 

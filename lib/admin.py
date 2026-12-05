@@ -72,6 +72,7 @@ def status_for(collection, count):
         "accounts": accounts, "providers": list(settings.get("providers", {})), "revision": settings.get("revision"),
         "pincode": settings.get("pincode", os.getenv("CHECK_PINCODE", "110001")),
         "intervalHours": settings.get("intervalHours", 1), "paused": settings.get("paused", False),
+        "showUnverified": settings.get("showUnverified") is True,
         "storageReady": collection.store.available and not collection.storage_error,
         "checkIssue": collection.check_issue(),
         "configured": collection.configured(), "running": running, "progress": collection.progress if running else {},
@@ -87,10 +88,13 @@ def updated_settings(body, collection):
     pincode = body.get("pincode")
     hours = body.get("intervalHours")
     paused = body.get("paused")
+    show_unverified = body.get("showUnverified", collection.settings.get("showUnverified", False))
     if not isinstance(pincode, str) or not re.fullmatch(r"[1-9][0-9]{5}", pincode):
         raise ValueError("Enter a six-digit delivery PIN")
     if type(hours) is not int or not 1 <= hours <= 24 or type(paused) is not bool:
         raise ValueError("Choose a scan interval from 1 to 24 hours")
+    if type(show_unverified) is not bool:
+        raise ValueError("Choose whether the storefront shows unverified watches")
     rows = body.get("accounts")
     if not isinstance(rows, list) or len(rows) > 50 or any(not isinstance(row, dict) for row in rows):
         raise ValueError("Enter up to 50 account rows")
@@ -127,6 +131,7 @@ def updated_settings(body, collection):
     return {
         "accounts": [{"label": a.label, "cookie": a.cookie, "proxy": a.proxy} for a in accounts],
         "providers": providers, "pincode": pincode, "intervalHours": hours, "paused": paused,
+        "showUnverified": show_unverified,
         "revision": uuid4().hex, "affiliateRevision": collection.settings.get("affiliateRevision")
         if list(before_providers.items()) == list(providers.items()) else uuid4().hex,
     }
