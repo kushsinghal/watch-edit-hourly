@@ -138,9 +138,9 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
             payload = (await self.client.get("/api/deals", auth=("admin", "test-password"))).json()
         self.assertEqual(payload["status"], "not_configured")
         self.assertFalse(payload["showUnverified"])
-        self.assertEqual(payload["total"], 285)
+        self.assertEqual(payload["total"], len(server.WATCHES))
         self.assertEqual(payload["verifiedCount"], 0)
-        self.assertEqual(len({item["id"] for item in payload["items"]}), 285)
+        self.assertEqual(len({item["id"] for item in payload["items"]}), len(server.WATCHES))
         self.assertTrue(all(item["image"] and item["url"] is None for item in payload["items"]))
         for item in payload["items"]:
             self.assertEqual(item["offerStatus"], "unverified")
@@ -159,7 +159,7 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
         ]
         payload = (await self.client.get("/api/deals", auth=("admin", "test-password"))).json()
         row = next(item for item in payload["items"] if item["id"] == candidate["listingId"])
-        self.assertEqual(payload["total"], 285)
+        self.assertEqual(payload["total"], len(server.WATCHES))
         self.assertEqual(payload["verifiedCount"], 1)
         self.assertEqual(row["title"], candidate["title"])
         self.assertEqual(row["pct"], 50)
@@ -183,8 +183,10 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(next(item for item in payload["items"] if item["id"] == lid)["url"], "https://fkrt.site/owner-link")
 
     async def test_catalog_brand_prefers_watch_title_over_incorrect_source_brand(self):
-        payload = (await self.client.get("/api/deals", auth=("admin", "test-password"))).json()
-        row = next(item for item in payload["items"] if item["productId"] == "WATEHRK7DVJVWRMP")
+        candidate = {**server.WATCHES[0], "title": "Fossil Analog Watch", "brand": "Titan"}
+        with patch.object(server, "WATCHES", [candidate]), patch.object(server, "BRANDS", ["Fossil", "Titan"]):
+            payload = (await self.client.get("/api/deals", auth=("admin", "test-password"))).json()
+        row, = payload["items"]
         self.assertEqual(row["brand"], "Fossil")
 
     async def test_invalid_metadata_and_invalid_offer_values_cannot_publish(self):
