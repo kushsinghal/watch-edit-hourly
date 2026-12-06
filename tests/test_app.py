@@ -72,6 +72,7 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
         }]
         with patch.object(server, 'WATCHES', [watch]), patch.object(server, 'HOME_ESSENTIALS', [home, unchecked]):
             response = await self.client.get('/?section=home')
+            self.assertEqual(self.collection.available_counts(), {"watches": 0, "home": 1})
         payload = json.loads(re.search(r'<script type="application/json" id="shop-data">(.*?)</script>', response.text)[1])
         self.assertEqual([row['title'] for row in payload['items']], [watch['title']])
         self.assertEqual([row['title'] for row in payload['homeItems']], [home['title']])
@@ -229,13 +230,20 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_nonqualifying_and_failed_reads_do_not_publish_old_or_unverified_offers(self):
         self.collection.items = [{"id": "old"}]
-        candidates = [{"productId": "first"}, {"productId": "second"}]
-        with patch.object(server, "WATCHES", candidates), patch.object(server, "HOME_ESSENTIALS", []), patch.object(server, "check", new=AsyncMock(side_effect=[None, CheckUnavailable("unavailable")])), patch.object(server.asyncio, "sleep", new=AsyncMock()):
+        with (patch.object(server, "WATCHES", server.WATCHES[:1]),
+              patch.object(server, "HOME_ESSENTIALS", server.HOME_ESSENTIALS[:1]),
+              patch.object(server, "check", new=AsyncMock(side_effect=[None, CheckUnavailable("unavailable")])),
+              patch.object(server.asyncio, "sleep", new=AsyncMock())):
             await self.collection.scan()
         self.assertEqual(self.collection.items, [])
         self.assertEqual(self.collection.report["status"], "partial")
         self.assertEqual(self.collection.report["errors"], 1)
         self.assertEqual(self.collection.report["eligible"], 0)
+        self.assertEqual(self.collection.report["sections"], {
+            "watches": {"total": 1, "checked": 1, "errors": 0, "eligible": 0},
+            "home": {"total": 1, "checked": 0, "errors": 1, "eligible": 0},
+        })
+        self.assertGreater(self.collection.report["checksPerMinute"], 0)
 
     async def test_storefront_exposes_seller_and_validated_alerts_only(self):
         candidate = server.WATCHES[0]

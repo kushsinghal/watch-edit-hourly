@@ -9,17 +9,17 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/catalog.css?v=13">
+  <link rel="stylesheet" href="/catalog.css?v=14">
   <!--SHOP_DATA-->
-  <script src="/catalog.js?v=14" defer></script>
+  <script src="/catalog.js?v=15" defer></script>
 </head>
 <body>
   <a class="skip" href="#collection">Skip to collection</a>
   <header class="header"><div class="frame masthead">
     <a class="wordmark" href="/" aria-label="Dialfolio home"><span class="mark" aria-hidden="true"></span>DIALFOLIO</a>
     <nav aria-label="Main navigation">
-      <a href="/#collection" id="nav-watches">Watches</a>
-      <a href="/?section=home#collection" id="nav-home">Home Essentials</a>
+      <a href="/#collection" id="nav-watches">Watches <span id="watch-count" class="nav-count" hidden></span></a>
+      <a href="/?section=home#collection" id="nav-home">Home Essentials <span id="home-count" class="nav-count" hidden></span></a>
       <a href="#faq">Before you order</a>
       <a id="header-alerts" class="nav-alert" target="_blank" rel="noopener noreferrer" hidden>Live Alerts <span aria-hidden="true">↗</span></a>
       <a href="/admin" id="control-room" hidden>Control Room</a>
@@ -34,7 +34,6 @@
         <ul class="hero-metrics" id="hero-metrics" aria-label="Live catalog highlights" hidden>
           <li><strong id="metric-count">–</strong> verified watches</li>
           <li>Up to <strong id="metric-max-pct">–</strong>% SC back</li>
-          <li>Hourly verified</li>
         </ul>
         <div class="hero-actions">
           <a class="button hero-button" href="#collection">Explore the Collection <span aria-hidden="true">↓</span></a>
@@ -67,7 +66,7 @@
       <div class="editorial-strip" id="editorial-strip" hidden>
         <div class="strip-copy">
           <span class="coin strip-coin" aria-hidden="true">S</span>
-          <p><strong id="strip-heading">50–90% SuperCoin Watch Drops</strong> — Verified hourly on Flipkart. Always confirm SuperCoins on Flipkart before checkout.</p>
+          <p><strong id="strip-heading">SuperCoin Watch Drops</strong> — Verified on Flipkart. Always confirm SuperCoins before checkout.</p>
         </div>
         <button type="button" class="strip-action" id="strip-top-sc">Sort by highest SC % <span aria-hidden="true">↓</span></button>
       </div>
@@ -127,7 +126,7 @@
         <details class="faq-item">
           <summary>Why does 90% Jackpot sometimes show 0 watches?</summary>
           <div class="faq-body">
-            <p>90% Jackpot covers rare drops offering 80%+ SuperCoins back. They sell out or revert quickly between hourly sweeps. When it reads 0, check 50% Back for steady high-reward watches or sort by Highest SuperCoin %.</p>
+            <p>90% Jackpot covers offers with 70.01–110% SuperCoins back. When it reads 0, browse 50% Back for offers with 45–70% back.</p>
           </div>
         </details>
         <details class="faq-item">

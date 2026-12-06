@@ -216,41 +216,57 @@ class Collection:
             if not manual and self.last_started is not None and time.time() - self.last_started < self.interval():
                 return "already_checked_this_hour" if self.interval() == 3600 else "waiting_for_schedule"
             self.last_started = time.time()
-            self.progress = {"checked": 0, "errors": 0, "eligible": 0}
+            self.progress = {}
             self.task = asyncio.create_task(self.scan())
             return "started"
 
     async def scan(self):
         started = time.monotonic()
-        offers, errors = [], 0
-        completed = 0
+        offers = []
         next_index = 0
         stop = asyncio.Event()
         settings = self.settings
         candidates = self.candidates()
+        home_total = sum(bool(candidate.get("productType")) for candidate in candidates)
+        sections = {
+            "watches": {"total": len(candidates) - home_total, "checked": 0, "errors": 0, "eligible": 0},
+            "home": {"total": home_total, "checked": 0, "errors": 0, "eligible": 0},
+        }
         pincode = settings.get("pincode", os.getenv("CHECK_PINCODE", "110001"))
 
+        def scan_stats():
+            elapsed = time.monotonic() - started
+            checked = sum(section["checked"] for section in sections.values())
+            return {"checked": checked, "errors": sum(section["errors"] for section in sections.values()),
+                    "eligible": len(offers), "total": len(candidates), "seconds": round(elapsed, 1),
+                    "checksPerMinute": round(checked * 60 / elapsed, 1) if elapsed > 0 and checked else 0,
+                    "sections": {name: counts.copy() for name, counts in sections.items()}}
+
+        self.progress = scan_stats()
+
         async def worker(pool):
-            nonlocal next_index, completed, errors
+            nonlocal next_index
             while next_index < len(candidates) and not stop.is_set():
                 candidate = candidates[next_index]
                 next_index += 1
+                section = sections["home" if candidate.get("productType") else "watches"]
                 try:
                     item = await pool.check(candidate, pincode)
-                    completed += 1
+                    section["checked"] += 1
                     if item:
                         item["image"] = item["image"] or candidate.get("image")
                         item["brand"] = candidate.get("brand")
                         offers.append(item)
+                        section["eligible"] += 1
                 except AuthenticationRequired:
-                    errors += 1
+                    section["errors"] += 1
                     stop.set()
                 except CheckUnavailable:
-                    errors += 1
+                    section["errors"] += 1
                     # Rejections should end the pass before further load accumulates.
-                    if errors >= 5:
+                    if sum(section["errors"] for section in sections.values()) >= 5:
                         stop.set()
-                self.progress = {"checked": completed, "errors": errors, "eligible": len(offers)}
+                self.progress = scan_stats()
 
         status = "complete"
         try:
@@ -259,7 +275,7 @@ class Collection:
                     async with asyncio.TaskGroup() as group:
                         group.create_task(worker(pool))
                         group.create_task(worker(pool))
-            if stop.is_set() or errors:
+            if stop.is_set() or self.progress["errors"]:
                 status = "partial"
         except asyncio.CancelledError:
             status = "cancelled"
@@ -269,10 +285,8 @@ class Collection:
             logger.warning("Watch refresh stopped (%s)", type(exc).__name__)
             status = "failed"
         finally:
-            self.report = {"status": status, "checked": completed, "errors": errors,
-                           "eligible": len(offers),
-                           "finishedAt": datetime.now(timezone.utc).isoformat(),
-                           "seconds": round(time.monotonic() - started, 1)}
+            self.report = {**scan_stats(), "status": status, "finishedAt": datetime.now(timezone.utc).isoformat()}
+        completed = self.report["checked"]
         # Publish one complete snapshot. Failed or unchecked offers disappear from the collection.
         self.items = sorted(offers, key=lambda item: (-item["pct"], item["price"], item["id"]))
         self.updated_at = datetime.now(timezone.utc).isoformat() if completed else None
@@ -499,6 +513,16 @@ class Collection:
         return {"items": items, "updatedAt": self.updated_at, "status": status,
                 "showUnverified": self.settings.get("showUnverified") is True,
                 "total": len(items), "verifiedCount": sum(item["offerStatus"] == "verified" for item in items)}
+
+    def available_counts(self):
+        now = datetime.now(timezone.utc)
+        offers = {item.get("id"): item for item in self.items}
+        counts = {"watches": 0, "home": 0}
+        for candidate in self.candidates():
+            offer = offers.get(candidate.get("listingId"))
+            if offer and verified_values(offer, now) and catalog_row(candidate):
+                counts["home" if candidate.get("productType") else "watches"] += 1
+        return counts
 
     def alert_links(self):
         tg_raw = self.settings["telegramUrl"] if "telegramUrl" in self.settings else os.getenv("ALERT_TELEGRAM_URL", "")

@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex">
   <title>Control Room · Dialfolio</title>
   <link rel="stylesheet" href="/admin/control.css?v=4">
-  <script src="/admin/control.js?v=7" defer></script>
+  <script src="/admin/control.js?v=8" defer></script>
 </head>
 <body>
   <header><div class="frame"><strong>DIALFOLIO</strong><a href="https://dialfolio-india.onrender.com/">View storefront ↗</a></div></header>
@@ -36,15 +36,15 @@
       <section aria-labelledby="schedule-title">
         <h2 id="schedule-title">Schedule</h2>
         <div class="schedule">
-          <label>Minutes between checks <input id="interval" type="number" min="15" max="1440" step="15" required></label>
+          <label>Minutes between scan starts <input id="interval" type="number" min="5" max="1440" step="5" required></label>
           <label>Delivery PIN <input id="pin" inputmode="numeric" pattern="[1-9][0-9]{5}" required></label>
           <label class="checkbox"><input id="pause" type="checkbox"> Pause scheduled checks</label>
         </div>
-        <p class="help">The external schedule checks for due jobs every 15 minutes. Use Check now to start a catalog check immediately.</p>
+        <p class="help">Scheduled scans can start at least 5 minutes apart while Dialfolio is awake. A new scan waits for the previous one to finish. The external trigger checks for due jobs every 15 minutes.</p>
       </section>
       <section aria-labelledby="accounts-title">
         <div class="section-head"><h2 id="accounts-title">Flipkart accounts</h2><button id="add" type="button" class="secondary">Add account</button></div>
-        <p class="help">Paste a signed-in Flipkart request using Copy as cURL, or enter the Cookie header. Leave a saved account’s replacement field empty to keep its session.</p>
+        <p class="help">Accounts are shared by Watches and Home Essentials. Paste a signed-in Flipkart request using Copy as cURL, or enter the Cookie header. Leave a saved account’s replacement field empty to keep its session.</p>
         <p id="migration" class="help" hidden>Existing accounts will be saved here when you save settings.</p>
         <div id="accounts"></div>
       </section>

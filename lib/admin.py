@@ -83,6 +83,7 @@ def status_for(collection):
         "checkIssue": collection.check_issue(),
         "configured": collection.configured(), "running": running, "progress": collection.progress if running else {},
         "lastRun": collection.report, "lastCheckedAt": collection.updated_at, "nextEligibleAt": next_check,
+        "availableOffers": collection.available_counts(),
         "total": len(collection.candidates()), "environmentAccounts": "accounts" not in settings,
         "catalogImportReady": collection.store.available and not collection.catalog_storage_error,
         "primaryProvider": next(iter(settings.get("providers", {})), None),
@@ -108,8 +109,10 @@ def updated_settings(body, collection):
     show_unverified = body.get("showUnverified", collection.settings.get("showUnverified", False))
     if not isinstance(pincode, str) or not re.fullmatch(r"[1-9][0-9]{5}", pincode):
         raise ValueError("Enter a six-digit delivery PIN")
-    if any(type(value) is not int or not 15 <= value <= 1440 or value % 15 for value in (minutes, conversion_minutes)):
-        raise ValueError("Choose intervals from 15 to 1,440 minutes in 15-minute steps")
+    if type(minutes) is not int or not 5 <= minutes <= 1440 or minutes % 5:
+        raise ValueError("Choose a catalog check interval from 5 to 1,440 minutes in 5-minute steps")
+    if type(conversion_minutes) is not int or not 15 <= conversion_minutes <= 1440 or conversion_minutes % 15:
+        raise ValueError("Choose a conversion interval from 15 to 1,440 minutes in 15-minute steps")
     if type(paused) is not bool or type(conversion_enabled) is not bool:
         raise ValueError("Choose whether scheduled checks and conversion are enabled")
     if type(show_unverified) is not bool:

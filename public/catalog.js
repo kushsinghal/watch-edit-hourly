@@ -8,8 +8,8 @@ const PAGE_SIZE = 24;
 const homeSection = new URLSearchParams(location.search).get('section') === 'home';
 const tiers = {
   all: { label: homeSection ? 'All Essentials' : 'All Watches', matches: () => true },
-  '50': { label: '50% Back', matches: item => item.verified && item.pct >= 45 && item.pct <= 60 },
-  '90': { label: '90% Jackpot', matches: item => item.verified && item.pct >= 80 },
+  '50': { label: '50% Back', matches: item => item.verified && item.pct >= 45 && item.pct <= 70 },
+  '90': { label: '90% Jackpot', matches: item => item.verified && item.pct >= 70.01 && item.pct <= 110 },
 };
 const tierOrder = ['all', '50', '90'];
 const priceRanges = {
@@ -627,7 +627,7 @@ function render() {
     isJackpotEmpty ? 'No 90% Jackpots live right now' :
     hasFilters ? 'No ' + (homeSection ? 'deals' : 'watches') + ' match these filters' : 'No verified offers right now';
   $('p', empty).textContent = phase === 'error' ? 'Try loading the latest offers again.' :
-    isJackpotEmpty ? 'High-reward offers can change between hourly scans. Check the other reward tiers or come back after the next check.' :
+    isJackpotEmpty ? 'High-reward offers can change between checks. Browse the other reward tiers or come back after the next check.' :
     hasFilters ? 'Clear your filters or try a different brand, price range, or SuperCoin tier.' :
     serverStatus === 'refreshing' ? 'The next check is in progress. Offers will appear here as soon as the scan finishes.' :
       'Fresh prices and rewards appear after the next successful check.';
@@ -671,11 +671,19 @@ async function refresh() {
     }
     const result = JSON.parse(data);
     if (!Array.isArray(result.items)) throw new Error('Catalog unavailable');
+    const homeRows = Array.isArray(result.homeItems) ? result.homeItems : [];
     const signature = JSON.stringify(result);
     if (phase === 'ready' && signature === lastPayload) return;
     lastPayload = signature;
     phase = 'ready';
-    const rows = homeSection ? result.homeItems || [] : result.items;
+    for (const [selector, rows] of [['#watch-count', result.items], ['#home-count', homeRows]]) {
+      const badge = $(selector);
+      if (badge) {
+        badge.textContent = number.format(rows.filter(row => row.offerStatus === 'verified').length);
+        badge.hidden = false;
+      }
+    }
+    const rows = homeSection ? homeRows : result.items;
     catalog = rows.map(normalize).filter(item => item && (item.verified || (!homeSection && result.showUnverified === true)));
     brands = [...new Set(catalog.map(item => item.brand))].sort((a, b) => a.localeCompare(b));
     sellers = [...new Set(catalog.map(item => item.seller).filter(Boolean))].sort((a, b) => a.localeCompare(b));

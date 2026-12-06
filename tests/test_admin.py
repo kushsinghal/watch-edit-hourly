@@ -9,10 +9,21 @@ import httpx
 from cryptography.fernet import Fernet
 
 import app as server
+from lib.admin import updated_settings
 from lib.affiliate import ConversionError, convert, normal_link, token_for, verify
 
 
 class AdminTests(unittest.IsolatedAsyncioTestCase):
+    def test_catalog_check_interval_accepts_five_minutes_only_for_scans(self):
+        collection = server.Collection()
+        settings = {"intervalMinutes": 5, "conversionMinutes": 15, "pincode": "110001",
+                    "paused": False, "accounts": [], "providers": {}}
+        self.assertEqual(updated_settings(settings, collection)["intervalMinutes"], 5)
+        with self.assertRaisesRegex(ValueError, "catalog check interval"):
+            updated_settings({**settings, "intervalMinutes": 4}, collection)
+        with self.assertRaisesRegex(ValueError, "conversion interval"):
+            updated_settings({**settings, "conversionMinutes": 5}, collection)
+
     async def test_catalog_import_is_private_deduplicates_and_survives_restart(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
             "WATCH_LOCAL_STATE_DIR": directory, "WATCH_SETTINGS_KEY": Fernet.generate_key().decode(),

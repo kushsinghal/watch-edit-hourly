@@ -177,9 +177,17 @@ function showStatus(settings) {
   latest = settings;
   const check = settings.running ? settings.progress : settings.lastRun;
   const state = settings.running ? 'Checking' : settings.paused ? 'Paused' : (settings.lastRun.status || 'Ready');
+  const counts = settings.availableOffers || {};
+  const speed = check.checksPerMinute ?? (check.seconds > 0 ? (check.checked || 0) * 60 / check.seconds : null);
+  const sections = check.sections || {};
+  const checkedCount = name => sections[name] ? `${sections[name].checked} / ${sections[name].total}` : '—';
   stats.replaceChildren();
   for (const [label, value] of Object.entries({
-    Status: state, Checked: (check.checked ?? 0) + ' / ' + settings.total, 'Eligible offers': check.eligible ?? 0,
+    Status: state, Checked: (check.checked ?? 0) + ' / ' + (check.total ?? settings.total),
+    'Checks per minute': speed == null ? '—' : speed.toLocaleString('en-IN', {maximumFractionDigits: 1}),
+    'Watches checked': checkedCount('watches'), 'Home Essentials checked': checkedCount('home'),
+    'Watches available': counts.watches ?? '—', 'Home Essentials available': counts.home ?? '—',
+    'Eligible this scan': check.eligible ?? 0,
     'Check errors': check.errors ?? 0, 'Last check finished': timestamp(settings.lastRun.finishedAt || settings.lastCheckedAt),
     'Last offer update': timestamp(settings.lastCheckedAt),
     'Next check due': settings.paused ? 'Paused' :

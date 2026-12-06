@@ -27,9 +27,10 @@ Flipkart cookies and full Copy as cURL requests in the control room. Existing
 environment accounts migrate to encrypted storage on the first settings save.
 Cookies,
 proxies and affiliate tokens are write-only. You can add, replace or remove
-accounts, select a PIN and a check interval of 15 to 1,440 minutes, pause
-scheduled runs, or start a manual check. The external trigger checks for due jobs
-every 15 minutes. Use Affiliate Setup to add your DealLoot API key, Sankmo session,
+accounts, select a PIN and a scan interval of 5 to 1,440 minutes, pause
+scheduled runs, or start a manual check. Watches and Home Essentials share
+the same account pool. Scans cannot overlap. The awake service checks for due
+scans every 30 seconds, and the external trigger runs every 15 minutes. Use Affiliate Setup to add your DealLoot API key, Sankmo session,
 ExtraPe access token or EarnKaro API token. Choose a primary provider and optional
 fallbacks. Convert pending links on a separate schedule, replace all links now,
 or replace one from an existing Flipkart or affiliate URL. Conversion starts
