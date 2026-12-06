@@ -40,7 +40,7 @@ const productTypes = {
   home: homeTypes,
   'personal-care': {
     'bath & body': ['Bath & Body'], 'hair care': ['Hair Care'], 'skin care': ['Skin Care'],
-    'baby care': ['Baby Care'], 'fragrance & grooming': ['Fragrance & Grooming'],
+    'baby care': ['Baby Care'], 'fragrance & grooming': ['Fragrance & Grooming'], wellness: ['Wellness'],
   },
 };
 const groups = !watchesSection ? [productTypes[section] || {}] : [
@@ -686,6 +686,10 @@ async function refresh() {
     if (!Array.isArray(result.items)) throw new Error('Catalog unavailable');
     const homeRows = Array.isArray(result.homeItems) ? result.homeItems : [];
     const moreSections = result.sections || {};
+    if (section === 'other' && !moreSections.other?.length && moreSections['personal-care']?.length) {
+      location.replace('/?section=personal-care#collection');
+      return;
+    }
     const signature = JSON.stringify(result);
     if (phase === 'ready' && signature === lastPayload) return;
     lastPayload = signature;

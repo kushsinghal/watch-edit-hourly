@@ -21,16 +21,17 @@ SECTIONS = {
 PRODUCT_TYPES = {
     "home": (
         ("towel", r"\btowels?\b"), ("bedsheet", r"\bbed\s?sheets?\b"), ("curtain", r"\bcurtains?\b"),
-        ("sofa cover", r"\bsofa covers?\b"), ("chair cover", r"\bchair covers?\b"),
+        ("sofa cover", r"\bsofa\b.{0,60}\bcovers?\b"), ("chair cover", r"\bchair covers?\b"),
         ("mattress protector", r"\bmattress protectors?\b"),
         ("household", r"\b(?:blankets?|comforters?|dohars?|detergents?|floor cleaner|dishwash|cookware|frying pans?|mops?)\b"),
     ),
     "personal-care": (
-        ("baby care", r"\b(?:baby skin|baby care|baby lotion|baby shampoo|baby wash|baby wipes|diapers?)\b"),
+        ("baby care", r"\b(?:baby skin|baby care|baby lotion|baby shampoo|baby wash|baby wipes|baby massage oils?|diapers?)\b"),
         ("hair care", r"\b(?:shampoos?|hair oils?|hair conditioners?|hair serums?|scalp treatment|hair masks?)\b"),
-        ("bath & body", r"\b(?:body wash|hand wash|shower gel|soaps?|body lotion|body butter|body scrub|body care)\b"),
+        ("bath & body", r"\b(?:body wash|hand wash|shower gel|soaps?|body lotion|body butter|body scrub|body care)\b|\bbrillare\b.*\bgift (?:box|kit|set)\b"),
         ("skin care", r"\b(?:skin care|skincare|face wash|cleansers?|sunscreens?|moisturi[sz]ers?|face serums?)\b"),
         ("fragrance & grooming", r"\b(?:perfumes?|deodorants?|fragrances?|toothpaste|toothbrush(?:es)?|trimmers?|razors?|shaving)\b"),
+        ("wellness", r"\bshilajit\b"),
     ),
     "electronics": (("electronics", r"\b(?:earbuds?|headphones?|smart\s?watch(?:es)?|smartphones?|laptops?|monitors?|power banks?|chargers?|speakers?|keyboards?|routers?)\b"),),
     "grocery": (("grocery", r"\b(?:coffee|tea bags?|snacks?|rice|ghee|protein bars?|biscuits?|honey|dry fruits?|cooking oil|oats)\b"),),
@@ -42,8 +43,22 @@ def valid_catalog_pid(pid, prefix=None):
             and (prefix is None or pid.startswith(prefix)))
 
 
+def classification_for(candidate, verified_title=None):
+    product_type = candidate.get("productType")
+    section = candidate.get("section") or ("home" if product_type else "watches")
+    if section == "other":
+        pid, title = candidate.get("productId"), candidate.get("title")
+        if isinstance(verified_title, str) and verified_title.strip():
+            match = classify(pid, verified_title)
+            if match[0] != "other":
+                return match
+        if isinstance(title, str):
+            return classify(pid, title)
+    return section, product_type
+
+
 def section_for(candidate):
-    return candidate.get("section") or ("home" if candidate.get("productType") else "watches")
+    return classification_for(candidate)[0]
 
 
 def classify(pid, title):

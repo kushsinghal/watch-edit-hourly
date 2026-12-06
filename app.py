@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from lib.accounts import AccountPool, AccountSettingsError, load_accounts
 from lib.admin import NO_CACHE, denied, install_admin
 from lib.affiliate import ConversionError, convert, http_issue, normal_link, resolve_product, valid_short_link
-from lib.catalog_identity import HOME_TYPES, SECTIONS, section_for, valid_catalog_pid
+from lib.catalog_identity import HOME_TYPES, SECTIONS, classification_for, section_for, valid_catalog_pid
 from lib.flipkart import AuthenticationRequired, CheckUnavailable, check
 from lib.settings import Store, StorageError, valid_alert_url
 
@@ -46,10 +46,10 @@ def catalog_image(value):
     return None
 
 
-def catalog_row(candidate):
+def catalog_row(candidate, offer=None):
     pid, lid, title = candidate.get("productId"), candidate.get("listingId"), candidate.get("title")
-    product_type = candidate.get("productType")
-    section = section_for(candidate)
+    verified_title = offer.get("title") if offer else None
+    section, product_type = classification_for(candidate, verified_title)
     legacy_home = section == "home" and not candidate.get("section")
     prefix = "WAT" if section == "watches" else HOME_TYPES.get(product_type) if legacy_home and isinstance(product_type, str) else None
     if (section not in SECTIONS or not valid_catalog_pid(pid, prefix)
@@ -489,11 +489,11 @@ class Collection:
         items = []
         candidates = self.candidates() if include_home else self.watches()
         for candidate in candidates:
-            row = catalog_row(candidate)
+            offer = offers.get(candidate.get("listingId"))
+            values = verified_values(offer, now) if offer else None
+            row = catalog_row(candidate, offer if values else None)
             if row is None:
                 continue
-            offer = offers.get(row["id"])
-            values = verified_values(offer, now) if offer else None
             if values:
                 row.update(values)
                 if candidate.get("imported") and isinstance(offer.get("title"), str) and offer["title"].strip():
@@ -522,8 +522,8 @@ class Collection:
         counts = dict.fromkeys(SECTIONS, 0)
         for candidate in self.candidates():
             offer = offers.get(candidate.get("listingId"))
-            if offer and verified_values(offer, now) and catalog_row(candidate):
-                counts[section_for(candidate)] += 1
+            if offer and verified_values(offer, now) and (row := catalog_row(candidate, offer)):
+                counts[row["section"]] += 1
         return counts
 
     def alert_links(self):

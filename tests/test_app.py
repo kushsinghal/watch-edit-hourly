@@ -82,6 +82,27 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((card['price'], card['coins'], card['offerStatus']), (299, 297, 'verified'))
         self.assertIn(home['listingId'], card['url'])
 
+    async def test_legacy_other_deals_are_reclassified_in_cached_offer_snapshot(self):
+        titles = ["STITCHNEST Velvet 1 Seater Sofa Checkered Cover"] * 2 + [
+            "BRILLARE Lavender Love Gift Box", "BRILLARE Saffron Swirl Gift Box", "BRILLARE Minty Fresh Gift Box",
+            "Gentle Touch Baby Massage Oil & Lotion Combo", "Gentle Touch Baby Massage Oil",
+            "VANVASI AYURVEDA Pure Himalayan Shilajit Gold Resin",
+        ]
+        for index, title in enumerate(titles):
+            pid = f"ABC{index:013d}"
+            lid = f"LST{pid}A"
+            self.collection.imported_products.append({"productId": pid, "listingId": lid, "title": title,
+                                                      "section": "other", "imported": True})
+            self.collection.items.append({"id": lid, "title": title, "price": 100, "coins": 95,
+                                          "seller": "Sample seller", "verifiedAt": datetime.now(timezone.utc).isoformat()})
+        response = await self.client.get('/')
+        payload = json.loads(re.search(r'<script type="application/json" id="shop-data">(.*?)</script>', response.text)[1])
+        self.assertEqual([row["productType"] for row in payload["homeItems"]], ["sofa cover", "sofa cover"])
+        self.assertCountEqual([row["title"] for row in payload["sections"]["personal-care"]], titles[2:])
+        self.assertNotIn("other", payload["sections"])
+        counts = self.collection.available_counts()
+        self.assertEqual((counts["home"], counts["personal-care"], counts["other"]), (2, 6, 0))
+
     async def test_rotated_scheduler_credential(self):
         digest = hashlib.sha256(b"new-scheduler-secret").hexdigest()
         with patch.dict(os.environ, {"REFRESH_SECRET_SHA256": digest}):
