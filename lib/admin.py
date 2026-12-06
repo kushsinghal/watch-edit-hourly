@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from lib.accounts import load_accounts
 from lib.affiliate import PROVIDERS, token_for
-from lib.settings import StorageError
+from lib.settings import StorageError, valid_alert_url
 
 NO_CACHE = {"Cache-Control": "no-store", "X-Robots-Tag": "noindex"}
 VISIBILITY_COOKIE = "watch_edit_admin"
@@ -76,6 +76,8 @@ def status_for(collection, count):
         "conversionMinutes": collection.conversion_interval() // 60, "conversionEnabled": settings.get("conversionEnabled", True),
         "paused": settings.get("paused", False),
         "showUnverified": settings.get("showUnverified") is True,
+        "telegramUrl": (settings["telegramUrl"] if "telegramUrl" in settings else os.getenv("ALERT_TELEGRAM_URL", "")) or "",
+        "whatsappUrl": (settings["whatsappUrl"] if "whatsappUrl" in settings else os.getenv("ALERT_WHATSAPP_URL", "")) or "",
         "storageReady": collection.store.available and not collection.storage_error,
         "checkIssue": collection.check_issue(),
         "configured": collection.configured(), "running": running, "progress": collection.progress if running else {},
@@ -110,6 +112,21 @@ def updated_settings(body, collection):
         raise ValueError("Choose whether scheduled checks and conversion are enabled")
     if type(show_unverified) is not bool:
         raise ValueError("Choose whether the storefront shows unverified watches")
+    alert_urls = {}
+    for field, kind, label in (
+        ("telegramUrl", "telegram", "Telegram (https://t.me/...)"),
+        ("whatsappUrl", "whatsapp", "WhatsApp (https://chat.whatsapp.com/... or https://wa.me/...)"),
+    ):
+        if field in body:
+            raw = body.get(field)
+            if not isinstance(raw, str) or len(raw.strip()) > 512:
+                raise ValueError(f"Enter a valid {label} link")
+            cleaned = raw.strip()
+            if cleaned and not valid_alert_url(cleaned, kind):
+                raise ValueError(f"Enter a valid {label} link")
+            alert_urls[field] = cleaned
+        elif field in collection.settings:
+            alert_urls[field] = collection.settings[field]
     rows = body.get("accounts")
     if not isinstance(rows, list) or len(rows) > 50 or any(not isinstance(row, dict) for row in rows):
         raise ValueError("Enter up to 50 account rows")
@@ -148,6 +165,7 @@ def updated_settings(body, collection):
         "providers": providers, "pincode": pincode, "intervalMinutes": minutes,
         "conversionMinutes": conversion_minutes, "conversionEnabled": conversion_enabled, "paused": paused,
         "showUnverified": show_unverified,
+        **alert_urls,
         "revision": uuid4().hex, "affiliateRevision": collection.settings.get("affiliateRevision")
         if list(before_providers.items()) == list(providers.items()) else uuid4().hex,
     }

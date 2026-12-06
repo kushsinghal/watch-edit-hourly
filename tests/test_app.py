@@ -215,6 +215,29 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.collection.report["errors"], 1)
         self.assertEqual(self.collection.report["eligible"], 0)
 
+    async def test_storefront_exposes_seller_and_validated_alerts_only(self):
+        candidate = server.WATCHES[0]
+        self.collection.items = [
+            {"id": candidate["listingId"], "verifiedAt": datetime.now(timezone.utc).isoformat(),
+             "price": 2499, "mrp": 4995, "coins": 1250, "seller": "RetailNet"},
+        ]
+        with patch.dict(os.environ, {
+            "ALERT_TELEGRAM_URL": "https://t.me/dialfolio_alerts",
+            "ALERT_WHATSAPP_URL": "https://evil.example/phish",
+        }):
+            guest = await self.client.get("/")
+        self.assertIn('"seller":"RetailNet"', guest.text)
+        self.assertIn('"telegram":"https://t.me/dialfolio_alerts"', guest.text)
+        self.assertNotIn("evil.example", guest.text)
+        self.assertNotIn('"productId":', guest.text)
+
+        self.collection.settings["telegramUrl"] = "javascript:alert(1)"
+        self.collection.settings["whatsappUrl"] = "https://chat.whatsapp.com/ABC123xyz"
+        guest = await self.client.get("/")
+        self.assertNotIn("javascript:", guest.text)
+        self.assertNotIn("dialfolio_alerts", guest.text)
+        self.assertIn('"whatsapp":"https://chat.whatsapp.com/ABC123xyz"', guest.text)
+
 
 if __name__ == "__main__":
     unittest.main()

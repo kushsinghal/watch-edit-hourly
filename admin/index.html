@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex">
   <title>Control Room · Dialfolio</title>
   <link rel="stylesheet" href="/admin/control.css?v=4">
-  <script src="/admin/control.js?v=5" defer></script>
+  <script src="/admin/control.js?v=6" defer></script>
 </head>
 <body>
   <header><div class="frame"><strong>DIALFOLIO</strong><a href="https://dialfolio-india.onrender.com/">View storefront ↗</a></div></header>
@@ -40,9 +40,13 @@
         <div id="accounts"></div>
       </section>
       <section aria-labelledby="storefront-title">
-        <h2 id="storefront-title">Storefront visibility</h2>
-        <p class="help">By default the collection shows only watches with fresh, verified offers.</p>
+        <h2 id="storefront-title">Storefront visibility &amp; alerts</h2>
+        <p class="help">By default the collection shows only watches with fresh, verified offers. Add optional alert links to surface join buttons on the storefront.</p>
         <label class="checkbox"><input id="show-unverified" type="checkbox"> Show watches awaiting offer verification</label>
+        <div class="schedule">
+          <label>Telegram alerts link (optional) <input id="telegram-url" type="url" maxlength="512" placeholder="https://t.me/yourchannel" autocomplete="off"></label>
+          <label>WhatsApp alerts link (optional) <input id="whatsapp-url" type="url" maxlength="512" placeholder="https://chat.whatsapp.com/..." autocomplete="off"></label>
+        </div>
       </section>
     </div>
     <div id="affiliate-panel" role="tabpanel" aria-labelledby="affiliate-tab" hidden>

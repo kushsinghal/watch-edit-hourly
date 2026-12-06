@@ -15,6 +15,31 @@ class StorageError(RuntimeError):
     """Settings storage could not be opened or written."""
 
 
+ALERT_HOSTS = {
+    "telegram": frozenset({"t.me", "telegram.me", "telegram.dog"}),
+    "whatsapp": frozenset({"chat.whatsapp.com", "whatsapp.com", "wa.me"}),
+}
+
+
+def valid_alert_url(value, kind):
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    try:
+        parsed = urlsplit(text)
+    except ValueError:
+        return None
+    hosts = ALERT_HOSTS.get(kind, frozenset())
+    host = (parsed.hostname or "").lower()
+    if (parsed.scheme == "https" and host in hosts
+            and parsed.username is None and parsed.password is None and parsed.port is None
+            and parsed.path not in ("", "/")):
+        return text
+    return None
+
+
 class Store:
     def __init__(self):
         self.path = os.getenv("WATCH_LOCAL_STATE_DIR")

@@ -23,7 +23,7 @@ from lib.accounts import AccountPool, AccountSettingsError, load_accounts
 from lib.admin import NO_CACHE, denied, install_admin
 from lib.affiliate import ConversionError, convert, http_issue, normal_link, resolve_product, valid_short_link
 from lib.flipkart import AuthenticationRequired, CheckUnavailable, check
-from lib.settings import Store, StorageError
+from lib.settings import Store, StorageError, valid_alert_url
 
 ROOT = Path(__file__).resolve().parent
 WATCHES = json.loads((ROOT / "data/watches.json").read_text(encoding="utf-8-sig"))
@@ -449,6 +449,16 @@ class Collection:
                 "showUnverified": self.settings.get("showUnverified") is True,
                 "total": len(items), "verifiedCount": sum(item["offerStatus"] == "verified" for item in items)}
 
+    def alert_links(self):
+        tg_raw = self.settings["telegramUrl"] if "telegramUrl" in self.settings else os.getenv("ALERT_TELEGRAM_URL", "")
+        wa_raw = self.settings["whatsappUrl"] if "whatsappUrl" in self.settings else os.getenv("ALERT_WHATSAPP_URL", "")
+        links = {}
+        if tg := valid_alert_url(tg_raw, "telegram"):
+            links["telegram"] = tg
+        if wa := valid_alert_url(wa_raw, "whatsapp"):
+            links["whatsapp"] = wa
+        return links
+
 
 collection = Collection()
 
@@ -505,7 +515,7 @@ async def health():
 
 STOREFRONT = "https://dialfolio-india.onrender.com"
 SHOP_TEMPLATE = (ROOT / "public/index.html").read_text(encoding="utf-8")
-SHOP_FIELDS = ("title", "brand", "image", "specs", "price", "mrp", "coins", "pct", "verifiedAt", "offerStatus")
+SHOP_FIELDS = ("title", "brand", "image", "specs", "price", "mrp", "coins", "pct", "verifiedAt", "offerStatus", "seller")
 
 
 @app.get("/")
@@ -522,7 +532,8 @@ async def storefront():
         card["affiliate"] = row["affiliate"]
         watches.append(card)
     snapshot = {"items": watches, "updatedAt": snapshot["updatedAt"],
-                "showUnverified": snapshot["showUnverified"], "status": snapshot["status"]}
+                "showUnverified": snapshot["showUnverified"], "status": snapshot["status"],
+                "alerts": collection.alert_links()}
     data = json.dumps(snapshot, separators=(",", ":")).replace("<", r"\u003c")
     html = SHOP_TEMPLATE.replace("<!--SHOP_DATA-->", '<script type="application/json" id="shop-data">' + data + '</script>')
     return HTMLResponse(html, headers={"Cache-Control": "public, max-age=60",

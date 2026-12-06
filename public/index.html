@@ -9,15 +9,20 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/catalog.css?v=11">
+  <link rel="stylesheet" href="/catalog.css?v=12">
   <!--SHOP_DATA-->
-  <script src="/catalog.js?v=12" defer></script>
+  <script src="/catalog.js?v=13" defer></script>
 </head>
 <body>
   <a class="skip" href="#collection">Skip to collection</a>
   <header class="header"><div class="frame masthead">
     <a class="wordmark" href="/" aria-label="Dialfolio home"><span class="mark" aria-hidden="true"></span>DIALFOLIO</a>
-    <nav aria-label="Main navigation"><a href="#collection">Collection</a><a href="/admin" id="control-room" hidden>Control Room</a></nav>
+    <nav aria-label="Main navigation">
+      <a href="#collection">Collection</a>
+      <a href="#faq">Before you order</a>
+      <a id="header-alerts" class="nav-alert" target="_blank" rel="noopener noreferrer" hidden>Live Alerts <span aria-hidden="true">↗</span></a>
+      <a href="/admin" id="control-room" hidden>Control Room</a>
+    </nav>
   </div></header>
   <main>
     <section class="hero frame" aria-labelledby="hero-title">
@@ -25,7 +30,15 @@
         <p class="eyebrow hero-kicker"><span class="signal" aria-hidden="true"></span> Verified Flipkart watch deals</p>
         <h1 id="hero-title">Find your next watch.<br><em>Make every SuperCoin count.</em></h1>
         <p class="intro">Compare the price you pay with the SuperCoins you earn.</p>
-        <a class="button hero-button" href="#collection">Explore the Collection <span aria-hidden="true">↓</span></a>
+        <ul class="hero-metrics" id="hero-metrics" aria-label="Live catalog highlights" hidden>
+          <li><strong id="metric-count">–</strong> verified watches</li>
+          <li>Up to <strong id="metric-max-pct">–</strong>% SC back</li>
+          <li>Hourly verified</li>
+        </ul>
+        <div class="hero-actions">
+          <a class="button hero-button" href="#collection">Explore the Collection <span aria-hidden="true">↓</span></a>
+          <a class="button button-secondary hero-alert" id="hero-alert" target="_blank" rel="noopener noreferrer" hidden>Join Alerts <span aria-hidden="true">↗</span></a>
+        </div>
       </div>
       <aside class="spotlight" id="spotlight" aria-label="Featured watch">
         <div class="studio">
@@ -42,7 +55,6 @@
           <div class="math" id="spotlight-value" hidden>
             <span class="selling-label">Selling price</span><div class="price-row"><strong></strong><del hidden></del></div>
             <p class="earned"></p>
-
             <time class="checked-at" hidden></time>
           </div>
         </div>
@@ -51,41 +63,116 @@
 
     <section class="collection frame" id="collection" aria-labelledby="collection-title">
       <div class="section-head"><h2 id="collection-title" tabindex="-1">The collection</h2><p id="offer-status" class="status" hidden></p></div>
+      <div class="editorial-strip" id="editorial-strip" hidden>
+        <div class="strip-copy">
+          <span class="coin strip-coin" aria-hidden="true">S</span>
+          <p><strong>50–90% SuperCoin Watch Drops</strong> — Verified hourly on Flipkart. Always confirm SuperCoins on Flipkart before checkout.</p>
+        </div>
+        <button type="button" class="strip-action" id="strip-top-sc">Sort by highest SC % <span aria-hidden="true">↓</span></button>
+      </div>
       <div class="discovery" id="discovery">
         <div id="tiers" class="tiers" role="group" aria-label="SuperCoin tiers"></div>
         <div class="discovery-tools">
-          <label class="search"><span class="sr-only">Search watches</span><span class="search-icon" aria-hidden="true"></span><input id="search" type="search" placeholder="Brand, dial or model" autocomplete="off"></label>
+          <label class="search"><span class="sr-only">Search watches</span><span class="search-icon" aria-hidden="true"></span><input id="search" type="search" placeholder="Brand, model, dial or seller" autocomplete="off"></label>
           <details class="brand-menu" id="brand-menu"><summary id="brand-label">All brands</summary>
             <div class="brand-panel"><label class="sr-only" for="brand-search">Search brands</label><input type="search" id="brand-search" placeholder="Find a brand" autocomplete="off"><div id="brand-options" class="brand-options"></div></div>
           </details>
+          <label class="seller-select" id="seller-wrap" hidden><span class="sr-only">Filter by seller</span><select id="seller-filter"><option value="">All sellers</option></select></label>
           <label class="sort"><span class="sr-only">Sort by</span><select id="sort">
             <option value="price">Lowest selling price</option><option value="reward">Highest SuperCoin %</option>
             <option value="discount">Highest discount %</option><option value="latest">Latest verified</option>
           </select></label>
         </div>
-        <div id="categories" class="categories" role="group" aria-label="Style and gender"></div>
+        <div class="quick-filters">
+          <div id="price-ranges" class="price-ranges" role="group" aria-label="Price range"></div>
+          <div id="categories" class="categories" role="group" aria-label="Style and gender"></div>
+        </div>
       </div>
-      <div class="results-head"><p id="result-count" aria-live="polite"></p>
-      </div>
+      <div class="results-head"><p id="result-count" aria-live="polite"></p></div>
       <div id="active-filters" class="active-filters" aria-label="Active filters" hidden></div>
       <div class="products" id="products" aria-busy="true"></div>
-      <div class="empty" id="empty" hidden><h3></h3><p></p><button type="button" class="button" id="empty-reset">Clear filters</button></div>
+      <nav id="pagination" class="pagination" aria-label="Collection pages" hidden></nav>
+      <div class="empty" id="empty" hidden>
+        <h3></h3>
+        <p></p>
+        <div class="empty-actions">
+          <button type="button" class="button" id="empty-reset">Clear filters</button>
+          <button type="button" class="button button-secondary" id="empty-fallback" hidden>Browse 50% Back watches</button>
+          <a class="button button-secondary" id="empty-alert" target="_blank" rel="noopener noreferrer" hidden>Get instant drop alerts <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
       <noscript><p>Enable JavaScript to view the watch collection.</p></noscript>
     </section>
 
+    <section class="guide frame" id="faq" aria-labelledby="faq-title">
+      <div class="guide-head">
+        <p class="eyebrow">Buyer notes</p>
+        <h2 id="faq-title">Before you order</h2>
+        <p class="guide-intro">Quick checks so every SuperCoin watch order lands cleanly in your Flipkart account.</p>
+      </div>
+      <div class="faq-list">
+        <details class="faq-item" open>
+          <summary>Important disclaimer — verify on Flipkart before ordering</summary>
+          <div class="faq-body">
+            <p>Dialfolio verifies exact seller listings hourly against delivery PIN 110001. Flipkart SuperCoin cashback, seller stock, and account eligibility can vary by your Flipkart account, delivery pincode, and payment method—always verify the SuperCoin banner on the Flipkart product and checkout page before placing your order.</p>
+          </div>
+        </details>
+        <details class="faq-item">
+          <summary>How do Flipkart SuperCoin watch offers work?</summary>
+          <div class="faq-body">
+            <p>Select watches carry extra SuperCoin cashback on Flipkart. Each card shows the verified selling price, any MRP discount, the exact SuperCoins earned on our check, and the reward percentage relative to the selling price.</p>
+          </div>
+        </details>
+        <details class="faq-item">
+          <summary>Why does 90% Jackpot sometimes show 0 watches?</summary>
+          <div class="faq-body">
+            <p>90% Jackpot covers rare drops offering 80%+ SuperCoins back. They sell out or revert quickly between hourly sweeps. When it reads 0, check 50% Back for steady high-reward watches or sort by Highest SuperCoin %.</p>
+          </div>
+        </details>
+        <details class="faq-item">
+          <summary>How does Dialfolio stay free? (Affiliate disclosure)</summary>
+          <div class="faq-body">
+            <p>Dialfolio is an independent catalog. We may earn a commission when you purchase through our verified Flipkart links, at no extra cost to you.</p>
+          </div>
+        </details>
+      </div>
+    </section>
   </main>
-  <footer class="frame footer"><a class="wordmark" href="/">DIALFOLIO</a><p>We may earn a commission when you buy through our affiliate links.</p></footer>
+  <footer class="frame footer">
+    <div class="footer-brand">
+      <a class="wordmark" href="/">DIALFOLIO</a>
+      <p>We may earn a commission when you buy through our affiliate links.</p>
+    </div>
+    <div class="footer-alerts" id="footer-alerts" hidden></div>
+  </footer>
+  <p id="share-toast" class="share-toast" role="status" aria-live="polite" hidden></p>
   <button type="button" id="back-top" class="back-top" hidden>↑ Back to Top</button>
   <template id="deal-template">
-    <article class="deal"><a class="deal-link" target="_blank" rel="sponsored noopener noreferrer">
-      <div class="deal-photo"><img width="416" height="416" loading="lazy" decoding="async" alt=""><span class="discount" hidden></span><span class="reward" hidden><span class="coin" aria-hidden="true">S</span><span></span></span></div>
-      <div class="deal-copy"><p class="brand-name"></p><h3></h3><p class="spec"></p>
-        <div class="math" hidden><span class="selling-label">Selling price</span><div class="price-row"><strong></strong><del hidden></del></div><p class="earned"></p>
-          </div>
-        <time class="checked-at" hidden></time><p class="unverified" hidden>Offer awaiting verification</p><p class="link-pending" hidden>Affiliate link pending</p>
-        <span class="deal-cta">View on Flipkart <span aria-hidden="true">↗</span></span>
+    <article class="deal">
+      <div class="deal-photo">
+        <img width="416" height="416" loading="lazy" decoding="async" alt="">
+        <span class="discount" hidden></span>
+        <span class="reward" hidden><span class="coin" aria-hidden="true">S</span><span></span></span>
       </div>
-    </a></article>
+      <div class="deal-copy">
+        <p class="brand-name"></p>
+        <h3><a class="deal-link" target="_blank" rel="sponsored noopener noreferrer"></a></h3>
+        <p class="spec"></p>
+        <p class="seller-meta" hidden><span class="seller-dot" aria-hidden="true"></span><span class="seller-name"></span></p>
+        <div class="math" hidden>
+          <span class="selling-label">Selling price</span>
+          <div class="price-row"><strong></strong><del hidden></del></div>
+          <p class="earned"></p>
+        </div>
+        <time class="checked-at" hidden></time>
+        <p class="unverified" hidden>Offer awaiting verification</p>
+        <p class="link-pending" hidden>Affiliate link pending</p>
+        <div class="deal-actions">
+          <span class="deal-cta" aria-hidden="true">View on Flipkart <span>↗</span></span>
+          <button type="button" class="deal-share" aria-label="Copy deal link" title="Copy deal link">Share</button>
+        </div>
+      </div>
+    </article>
   </template>
 </body>
 </html>

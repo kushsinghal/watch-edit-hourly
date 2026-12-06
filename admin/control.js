@@ -223,6 +223,8 @@ function populate(settings) {
   document.querySelector('#pin').value = settings.pincode;
   document.querySelector('#pause').checked = settings.paused;
   document.querySelector('#show-unverified').checked = settings.showUnverified;
+  document.querySelector('#telegram-url').value = settings.telegramUrl || '';
+  document.querySelector('#whatsapp-url').value = settings.whatsappUrl || '';
   accounts.replaceChildren();
   settings.accounts.forEach(accountRow);
   document.querySelector('#migration').hidden = !settings.environmentAccounts || settings.accounts.length === 0;
@@ -257,6 +259,8 @@ form.addEventListener('submit', async event => {
     conversionEnabled: document.querySelector('#conversion-enabled').checked,
     paused: document.querySelector('#pause').checked, primaryProvider: primary.value || null,
     showUnverified: document.querySelector('#show-unverified').checked,
+    telegramUrl: document.querySelector('#telegram-url').value.trim(),
+    whatsappUrl: document.querySelector('#whatsapp-url').value.trim(),
     accounts: [...accounts.children].map(row => ({
       index: row.index, label: row.querySelector('.label').value, cookie: row.querySelector('.cookie').value,
       proxy: row.querySelector('.proxy').value, clearProxy: row.querySelector('.clear-proxy').checked,
