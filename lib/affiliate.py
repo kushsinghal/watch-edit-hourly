@@ -6,6 +6,8 @@ from urllib.parse import parse_qs, quote, unquote_plus, urlencode, urlsplit
 
 import httpx
 
+from lib.catalog_identity import valid_catalog_pid
+
 PROVIDERS = ("DealLoot API", "Sankmo", "ExtraPe", "EarnKaro")
 HOSTS = {"Sankmo": {"fkrt.site"}, "ExtraPe": {"fkrt.co", "extp.in"}, "EarnKaro": {"fktr.in", "ekaro.in"}}
 SHORT_HOSTS = set().union(*HOSTS.values()) | {"fkrt.it", "fkrt.in", "fkrtt.in", "fkrt.cc", "earnly.in", "bitli.in"}
@@ -87,7 +89,7 @@ async def resolve_product(client, link):
                 return None
             lid = lids[0].upper()
             pid = pids[0].upper() if pids else lid[3:19]
-            if re.fullmatch(r"WAT[A-Z0-9]{13}", pid) and re.fullmatch(r"LST" + pid + r"[A-Z0-9]+", lid):
+            if valid_catalog_pid(pid) and re.fullmatch(r"LST" + pid + r"[A-Z0-9]+", lid):
                 return pid, lid, bool(query.get("affid"))
             return None
         if url.hostname not in SHORT_HOSTS:

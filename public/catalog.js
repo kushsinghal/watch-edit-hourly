@@ -5,20 +5,32 @@ const checkTime = new Intl.DateTimeFormat('en-IN', {
   day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Kolkata',
 });
 const PAGE_SIZE = 24;
+const homeSection = new URLSearchParams(location.search).get('section') === 'home';
 const tiers = {
-  all: { label: 'All Watches', matches: () => true },
+  all: { label: homeSection ? 'All Essentials' : 'All Watches', matches: () => true },
   '50': { label: '50% Back', matches: item => item.verified && item.pct >= 45 && item.pct <= 60 },
   '90': { label: '90% Jackpot', matches: item => item.verified && item.pct >= 80 },
 };
 const tierOrder = ['all', '50', '90'];
 const priceRanges = {
   all: { label: 'All prices', matches: () => true },
-  under2k: { label: 'Under ₹2k', matches: item => Number.isFinite(item.price) && item.price < 2000 },
-  '2k-5k': { label: '₹2k–₹5k', matches: item => Number.isFinite(item.price) && item.price >= 2000 && item.price <= 5000 },
-  '5k+': { label: '₹5k+', matches: item => Number.isFinite(item.price) && item.price > 5000 },
+  ...(homeSection ? {
+    under500: { label: 'Under ₹500', matches: item => Number.isFinite(item.price) && item.price < 500 },
+    '500-1k': { label: '₹500–₹1,000', matches: item => item.price >= 500 && item.price <= 1000 },
+    '1k+': { label: 'Over ₹1,000', matches: item => item.price > 1000 },
+  } : {
+    under2k: { label: 'Under ₹2k', matches: item => Number.isFinite(item.price) && item.price < 2000 },
+    '2k-5k': { label: '₹2k–₹5k', matches: item => Number.isFinite(item.price) && item.price >= 2000 && item.price <= 5000 },
+    '5k+': { label: '₹5k+', matches: item => Number.isFinite(item.price) && item.price > 5000 },
+  }),
 };
-const priceOrder = ['all', 'under2k', '2k-5k', '5k+'];
-const groups = [
+const priceOrder = Object.keys(priceRanges);
+const homeTypes = {
+  towel: ['Towels'], bedsheet: ['Bedsheets'], curtain: ['Curtains'], 'sofa cover': ['Sofa covers'],
+  'chair cover': ['Chair covers'], blanket: ['Blankets'], dohar: ['Dohars'], comforter: ['Comforters'],
+  'mattress protector': ['Mattress protectors'],
+};
+const groups = homeSection ? [homeTypes] : [
   { men: ['Men', /\b(?:men|men['’]s)\b/i], women: ['Women', /\b(?:women|women['’]s|ladies)\b/i] },
   { analog: ['Analog', /\banalog(?:ue)?\b/i], digital: ['Digital', /\bdigital\b/i], chronograph: ['Chronograph', /\bchronograph\b/i] },
   { leather: ['Leather strap', /\bleather\b/i], metal: ['Metal bracelet', /\b(?:metal\s?(?:strap|bracelet|band)|stainless steel|ss strap|titanium strap|bracelet)\b/i] },
@@ -123,9 +135,10 @@ function normalize(row) {
   const model = cleanText(rawModel) || title;
   const affiliate = row.affiliate === true ? safeUrl(row.url, 'retailer') : null;
   return {
-    title, model, brand, seller, verified, image: photos[0], spec: subtitle.join(' · '),
-    search: [brand, title, dial, strap, displayType, seller].filter(Boolean).join(' ').toLowerCase(),
-    categories: extractCategories(hint),
+    title, model, brand, seller, verified, image: photos[0],
+    spec: homeSection ? homeTypes[row.productType]?.[0] || '' : subtitle.join(' · '),
+    search: [brand, title, dial, strap, displayType, seller, row.productType].filter(Boolean).join(' ').toLowerCase(),
+    categories: homeSection ? new Set([row.productType]) : extractCategories(hint),
     price: row.price, mrp: row.mrp, coins: row.coins, pct: row.pct, at: row.verifiedAt || '',
     discount: verified && row.mrp > row.price ? Math.floor(100 * (1 - row.price / row.mrp) + 1e-8) : 0,
     url: affiliate || safeUrl(row.url, 'retailer'), affiliate: Boolean(affiliate),
@@ -446,7 +459,7 @@ function updatePriceRanges() {
 function updateCategories() {
   const container = $('#categories');
   if (!container.children.length) {
-    for (const [key, label] of [['all', 'All styles'], ...Object.entries(categoryLabels)]) {
+    for (const [key, label] of [['all', homeSection ? 'All types' : 'All styles'], ...Object.entries(categoryLabels)]) {
       const node = chip(label, false, () => change(() => {
         if (key === 'all') filters.categories.clear();
         else if (filters.categories.has(key)) filters.categories.delete(key);
@@ -521,7 +534,7 @@ const compare = {
   latest: (a, b) => b.at.localeCompare(a.at),
 };
 
-function matchingWatches() {
+function matchingProducts() {
   return catalog.filter(item => tiers[filters.tier].matches(item) && matchesOtherFilters(item))
     .sort((a, b) => Number(b.verified) - Number(a.verified) || compare[filters.sort](a, b) || a.model.localeCompare(b.model));
 }
@@ -590,7 +603,7 @@ function render() {
     drawSkeletons();
     return;
   }
-  const shown = matchingWatches();
+  const shown = matchingProducts();
   const totalPages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
   if (filters.page > totalPages) filters.page = totalPages;
   const startIdx = (filters.page - 1) * PAGE_SIZE;
@@ -601,7 +614,7 @@ function render() {
   renderPagination(shown.length);
 
   const verifiedSuffix = shown.length && shown.every(item => item.verified) ? ' verified ' : ' ';
-  const unit = shown.length === 1 ? 'watch' : 'watches';
+  const unit = homeSection ? (shown.length === 1 ? 'deal' : 'deals') : (shown.length === 1 ? 'watch' : 'watches');
   $('#result-count').textContent = shown.length > PAGE_SIZE
     ? `Showing ${startIdx + 1}–${startIdx + pageItems.length} of ${number.format(shown.length)}${verifiedSuffix}${unit}`
     : `${number.format(shown.length)}${verifiedSuffix}${unit}`;
@@ -612,9 +625,9 @@ function render() {
   empty.hidden = shown.length > 0;
   $('h3', empty).textContent = phase === 'error' ? 'The collection is temporarily unavailable' :
     isJackpotEmpty ? 'No 90% Jackpots live right now' :
-    hasFilters ? 'No watches match these filters' : 'No verified offers right now';
+    hasFilters ? 'No ' + (homeSection ? 'deals' : 'watches') + ' match these filters' : 'No verified offers right now';
   $('p', empty).textContent = phase === 'error' ? 'Try loading the latest offers again.' :
-    isJackpotEmpty ? '80%+ SuperCoin watch drops sell out quickly between hourly scans. Browse steady 50% Back deals or check back on the next hourly refresh.' :
+    isJackpotEmpty ? 'High-reward offers can change between hourly scans. Check the other reward tiers or come back after the next check.' :
     hasFilters ? 'Clear your filters or try a different brand, price range, or SuperCoin tier.' :
     serverStatus === 'refreshing' ? 'The next check is in progress. Offers will appear here as soon as the scan finishes.' :
       'Fresh prices and rewards appear after the next successful check.';
@@ -662,19 +675,20 @@ async function refresh() {
     if (phase === 'ready' && signature === lastPayload) return;
     lastPayload = signature;
     phase = 'ready';
-    catalog = result.items.map(normalize).filter(item => item && (item.verified || result.showUnverified === true));
+    const rows = homeSection ? result.homeItems || [] : result.items;
+    catalog = rows.map(normalize).filter(item => item && (item.verified || (!homeSection && result.showUnverified === true)));
     brands = [...new Set(catalog.map(item => item.brand))].sort((a, b) => a.localeCompare(b));
     sellers = [...new Set(catalog.map(item => item.seller).filter(Boolean))].sort((a, b) => a.localeCompare(b));
     alertLinks = {
-      telegram: safeUrl(result.alerts?.telegram, 'telegram'),
-      whatsapp: safeUrl(result.alerts?.whatsapp, 'whatsapp'),
+      telegram: homeSection ? '' : safeUrl(result.alerts?.telegram, 'telegram'),
+      whatsapp: homeSection ? '' : safeUrl(result.alerts?.whatsapp, 'whatsapp'),
     };
     checkedAt = result.updatedAt;
     serverStatus = result.status;
     renderBrandOptions();
     renderSellerOptions();
     updateHeroAndAlerts();
-    spotlight();
+    if (!homeSection) spotlight();
     render();
   } catch {
     if (phase !== 'ready' || !catalog.length) {
@@ -737,6 +751,19 @@ window.addEventListener('pageshow', async () => {
 document.addEventListener('visibilitychange', refresh);
 setInterval(refresh, 5 * 60000);
 $('#spotlight-image').dataset.fallback = $('#spotlight-image').getAttribute('src');
+$(homeSection ? '#nav-home' : '#nav-watches').setAttribute('aria-current', 'page');
+if (homeSection) {
+  document.title = 'Home Essentials | Dialfolio';
+  $('.hero').hidden = true;
+  $('#faq').hidden = true;
+  $('.masthead a[href="#faq"]').hidden = true;
+  $('#collection-title').textContent = 'Home Essentials';
+  $('#strip-heading').textContent = 'SuperCoins back on home essentials';
+  search.placeholder = 'Brand, product or seller';
+  $('.search .sr-only').textContent = 'Search home essentials';
+  $('#categories').setAttribute('aria-label', 'Product type');
+  $('#empty-fallback').textContent = 'Browse 50% Back deals';
+}
 readUrl();
 render();
 refresh();

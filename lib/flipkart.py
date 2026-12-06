@@ -7,6 +7,8 @@ import re
 from datetime import datetime, timezone
 from urllib.parse import urlencode, urlsplit
 
+from lib.catalog_identity import valid_catalog_pid
+
 
 PAGE_FETCH = "https://www.flipkart.com/api/4/page/fetch"
 USER_AGENT = (
@@ -168,10 +170,10 @@ def parse_offer(body, candidate, pincode):
 async def check(client, candidate, pincode):
     pid = candidate.get("productId")
     lid = candidate.get("listingId")
-    if not isinstance(pid, str) or not re.fullmatch(r"WAT[A-Z0-9]{13}", pid):
-        raise ValueError("Expected an exact watch product ID")
+    if not valid_catalog_pid(pid):
+        raise ValueError("Expected a supported catalog product ID")
     if lid and (not isinstance(lid, str) or not re.fullmatch(r"LST" + re.escape(pid) + r"[A-Z0-9]+", lid)):
-        raise ValueError("Listing does not belong to the watch product")
+        raise ValueError("Listing does not belong to the product")
     if not isinstance(pincode, str) or not re.fullmatch(r"[1-9][0-9]{5}", pincode):
         raise ValueError("Expected a six-digit delivery pincode")
     query = {"pid": pid}

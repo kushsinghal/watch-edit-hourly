@@ -1,6 +1,8 @@
 import asyncio
 import hashlib
+import json
 import os
+import re
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
@@ -59,6 +61,24 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
             affiliate = await self.client.post("/api/affiliate-refresh")
             self.assertEqual([missing.status_code, wrong.status_code, status.status_code, affiliate.status_code], [401] * 4)
             start.assert_not_awaited()
+
+    async def test_home_essentials_publish_only_fresh_offers_in_their_own_section(self):
+        watch = server.WATCHES[0]
+        home, unchecked = server.HOME_ESSENTIALS[:2]
+        self.collection.settings['showUnverified'] = True
+        self.collection.items = [{
+            'id': home['listingId'], 'price': 299, 'coins': 297, 'seller': 'Sample seller',
+            'verifiedAt': datetime.now(timezone.utc).isoformat(),
+        }]
+        with patch.object(server, 'WATCHES', [watch]), patch.object(server, 'HOME_ESSENTIALS', [home, unchecked]):
+            response = await self.client.get('/?section=home')
+        payload = json.loads(re.search(r'<script type="application/json" id="shop-data">(.*?)</script>', response.text)[1])
+        self.assertEqual([row['title'] for row in payload['items']], [watch['title']])
+        self.assertEqual([row['title'] for row in payload['homeItems']], [home['title']])
+        card = payload['homeItems'][0]
+        self.assertEqual(card['productType'], home['productType'])
+        self.assertEqual((card['price'], card['coins'], card['offerStatus']), (299, 297, 'verified'))
+        self.assertIn(home['listingId'], card['url'])
 
     async def test_rotated_scheduler_credential(self):
         digest = hashlib.sha256(b"new-scheduler-secret").hexdigest()
@@ -210,7 +230,7 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
     async def test_nonqualifying_and_failed_reads_do_not_publish_old_or_unverified_offers(self):
         self.collection.items = [{"id": "old"}]
         candidates = [{"productId": "first"}, {"productId": "second"}]
-        with patch.object(server, "WATCHES", candidates), patch.object(server, "check", new=AsyncMock(side_effect=[None, CheckUnavailable("unavailable")])), patch.object(server.asyncio, "sleep", new=AsyncMock()):
+        with patch.object(server, "WATCHES", candidates), patch.object(server, "HOME_ESSENTIALS", []), patch.object(server, "check", new=AsyncMock(side_effect=[None, CheckUnavailable("unavailable")])), patch.object(server.asyncio, "sleep", new=AsyncMock()):
             await self.collection.scan()
         self.assertEqual(self.collection.items, [])
         self.assertEqual(self.collection.report["status"], "partial")

@@ -83,7 +83,7 @@ def status_for(collection):
         "checkIssue": collection.check_issue(),
         "configured": collection.configured(), "running": running, "progress": collection.progress if running else {},
         "lastRun": collection.report, "lastCheckedAt": collection.updated_at, "nextEligibleAt": next_check,
-        "total": len(collection.watches()), "environmentAccounts": "accounts" not in settings,
+        "total": len(collection.candidates()), "environmentAccounts": "accounts" not in settings,
         "catalogImportReady": collection.store.available and not collection.catalog_storage_error,
         "primaryProvider": next(iter(settings.get("providers", {})), None),
         "providerChecks": {name: {key: value for key, value in status.items() if key != "revision"}
@@ -271,7 +271,7 @@ def install_admin(app, get_collection, assets):
                         item = await resolve_product(client, link) if len(link) <= 4096 else None
                 except (httpx.HTTPError, TimeoutError, ValueError):
                     return number, None, "Link could not be resolved. Try the direct Flipkart URL."
-                if not item or len(item[1]) > 40:
+                if not item or not item[0].startswith("WAT") or len(item[1]) > 40:
                     return number, None, "Use a Flipkart watch link with an exact listing ID (lid)."
                 pid, lid, _ = item
                 return number, {"productId": pid, "listingId": lid, "title": f"Watch {pid}", "imported": True}, None

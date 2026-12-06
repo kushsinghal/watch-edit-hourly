@@ -37,7 +37,7 @@ class AdminTests(unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn(pid, (await client.get("/")).text)
                     self.assertEqual((await client.post(path, json={"links": url}, headers=headers)).json()["added"], 0)
                     self.assertEqual((await client.get("/api/admin/settings", headers=auth)).json()["total"],
-                                     len(server.WATCHES) + 1)
+                                     len(first.candidates()))
             restored = server.Collection()
             await restored.restore()
             self.assertEqual(restored.watches()[-1]["listingId"], lid)
@@ -114,7 +114,8 @@ class AdminTests(unittest.IsolatedAsyncioTestCase):
         collection.settings = {"providers": {"Sankmo": "fixture-session", "ExtraPe": "fixture-access"}, "affiliateRevision": "new"}
         collection.links[lid] = "https://fkrt.site/old"
         collection.link_versions[lid] = "old"
-        with (patch.object(server, "WATCHES", [item]), patch.object(server.Store, "available", new_callable=PropertyMock, return_value=True),
+        with (patch.object(server, "WATCHES", [item]), patch.object(server, "HOME_ESSENTIALS", []),
+              patch.object(server.Store, "available", new_callable=PropertyMock, return_value=True),
               patch.object(collection.store, "exchange", new=AsyncMock()),
               patch.object(server, "convert", new=AsyncMock(return_value=None)) as converter):
             self.assertEqual(collection.start_links(force=True, primary_only=True), "started")

@@ -22,11 +22,13 @@ from fastapi.staticfiles import StaticFiles
 from lib.accounts import AccountPool, AccountSettingsError, load_accounts
 from lib.admin import NO_CACHE, denied, install_admin
 from lib.affiliate import ConversionError, convert, http_issue, normal_link, resolve_product, valid_short_link
+from lib.catalog_identity import HOME_TYPES, valid_catalog_pid
 from lib.flipkart import AuthenticationRequired, CheckUnavailable, check
 from lib.settings import Store, StorageError, valid_alert_url
 
 ROOT = Path(__file__).resolve().parent
 WATCHES = json.loads((ROOT / "data/watches.json").read_text(encoding="utf-8-sig"))
+HOME_ESSENTIALS = json.loads((ROOT / "data/home-essentials.json").read_text(encoding="utf-8"))
 BRANDS = sorted({watch["brand"] for watch in WATCHES if watch.get("brand")}, key=len, reverse=True)
 logger = logging.getLogger("watch_edit")
 
@@ -46,13 +48,16 @@ def catalog_image(value):
 
 def catalog_row(candidate):
     pid, lid, title = candidate.get("productId"), candidate.get("listingId"), candidate.get("title")
-    if (not isinstance(pid, str) or not re.fullmatch(r"WAT[A-Z0-9]{13}", pid)
+    product_type = candidate.get("productType")
+    prefix = HOME_TYPES.get(product_type) if isinstance(product_type, str) else "WAT"
+    if (not prefix or not valid_catalog_pid(pid, prefix)
             or not isinstance(lid, str) or not re.fullmatch(r"LST" + re.escape(pid) + r"[A-Z0-9]+", lid)
             or not isinstance(title, str) or not title.strip()):
         return None
-    brand = next((brand for brand in BRANDS if re.search(r"\b" + re.escape(brand) + r"\b", title, re.I)), None)
+    brand = next((brand for brand in BRANDS if re.search(r"\b" + re.escape(brand) + r"\b", title, re.I)), None) if not product_type else None
     return {
         "id": lid, "productId": pid, "title": title.strip(), "brand": brand or candidate.get("brand"),
+        "productType": product_type,
         "image": catalog_image(candidate.get("image")),
         "gallery": [image for value in candidate.get("gallery", [])[:8] if (image := catalog_image(value))],
         "specs": candidate.get("specs", {}),
@@ -111,6 +116,9 @@ class Collection:
     def watches(self):
         return [*WATCHES, *self.imported_watches]
 
+    def candidates(self):
+        return [*self.watches(), *HOME_ESSENTIALS]
+
     async def import_watches(self, candidates):
         async with self.lock:
             if self.catalog_storage_error:
@@ -150,7 +158,8 @@ class Collection:
             catalog = await self.store.exchange("catalog") or {}
             known = {watch["listingId"] for watch in WATCHES}
             for item in catalog.get("items", []):
-                if isinstance(item, dict) and catalog_row(item) and item["listingId"] not in known:
+                if (isinstance(item, dict) and valid_catalog_pid(item.get("productId"), "WAT")
+                        and catalog_row(item) and item["listingId"] not in known):
                     self.imported_watches.append(item)
                     known.add(item["listingId"])
         except (StorageError, TypeError, AttributeError):
@@ -218,7 +227,7 @@ class Collection:
         next_index = 0
         stop = asyncio.Event()
         settings = self.settings
-        candidates = self.watches()
+        candidates = self.candidates()
         pincode = settings.get("pincode", os.getenv("CHECK_PINCODE", "110001"))
 
         async def worker(pool):
@@ -293,7 +302,7 @@ class Collection:
         if (scheduled and self.link_revision == revision and self.last_link_started is not None
                 and time.time() < self.last_link_started + self.conversion_interval()):
             return "waiting_for_schedule"
-        candidates = [row for candidate in self.watches() if (row := catalog_row(candidate))
+        candidates = [row for candidate in self.candidates() if (row := catalog_row(candidate))
                       and (force or row["id"] not in self.links or self.link_versions.get(row["id"]) != revision)]
         if not candidates:
             return "already_converted"
@@ -360,8 +369,8 @@ class Collection:
                 if not identity:
                     raise ValueError("Enter a Flipkart product URL or supported affiliate link for an exact seller listing.")
                 pid, lid, _ = identity
-                if not any(row["listingId"] == lid for row in self.watches()):
-                    raise ValueError("That exact seller listing is outside the Watch Edit catalog.")
+                if not any(row["listingId"] == lid for row in self.candidates()):
+                    raise ValueError("That exact seller listing is outside the Dialfolio catalog.")
                 clean = normal_link(pid, lid)
                 issue = None
                 for provider, token in self.settings.get("providers", {}).items():
@@ -457,12 +466,13 @@ class Collection:
                 self.link_report["status"] = "storage_error"
                 self.link_report["issue"] = str(exc)
 
-    def public(self):
+    def public(self, *, include_home=False):
         now = datetime.now(timezone.utc)
         offers = {item.get("id"): item for item in self.items}
         links = self.current_links()
         items = []
-        for candidate in self.watches():
+        candidates = self.candidates() if include_home else self.watches()
+        for candidate in candidates:
             row = catalog_row(candidate)
             if row is None:
                 continue
@@ -556,23 +566,24 @@ async def health():
 
 STOREFRONT = "https://dialfolio-india.onrender.com"
 SHOP_TEMPLATE = (ROOT / "public/index.html").read_text(encoding="utf-8")
-SHOP_FIELDS = ("title", "brand", "image", "specs", "price", "mrp", "coins", "pct", "verifiedAt", "offerStatus", "seller")
+SHOP_FIELDS = ("title", "brand", "image", "specs", "price", "mrp", "coins", "pct", "verifiedAt", "offerStatus", "seller", "productType")
 
 
 @app.get("/")
 @app.get("/index.html")
 async def storefront():
-    snapshot = collection.public()
-    watches = []
+    snapshot = collection.public(include_home=True)
+    cards = []
+    home_cards = []
     for row in snapshot["items"]:
-        if row["offerStatus"] != "verified" and not snapshot["showUnverified"]:
+        if row["offerStatus"] != "verified" and (row["productType"] or not snapshot["showUnverified"]):
             continue
         card = {key: row[key] for key in SHOP_FIELDS}
         card["image"] = card["image"] or next(iter(row["gallery"]), None)
         card["url"] = row["url"] or row["directUrl"]
         card["affiliate"] = row["affiliate"]
-        watches.append(card)
-    snapshot = {"items": watches, "updatedAt": snapshot["updatedAt"],
+        (home_cards if row["productType"] else cards).append(card)
+    snapshot = {"items": cards, "homeItems": home_cards, "updatedAt": snapshot["updatedAt"],
                 "showUnverified": snapshot["showUnverified"], "status": snapshot["status"],
                 "alerts": collection.alert_links()}
     data = json.dumps(snapshot, separators=(",", ":")).replace("<", r"\u003c")
