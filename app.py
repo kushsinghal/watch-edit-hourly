@@ -105,6 +105,32 @@ class Collection:
         self.last_link_started = None
         self.provider_checks = {}
         self.stop_conversion = False
+        self.imported_watches = []
+        self.catalog_storage_error = None
+
+    def watches(self):
+        return [*WATCHES, *self.imported_watches]
+
+    async def import_watches(self, candidates):
+        async with self.lock:
+            if self.catalog_storage_error:
+                raise StorageError("Restore catalog storage before importing watches.")
+            known = {watch["listingId"] for watch in self.watches()}
+            added, duplicates = [], []
+            for line, candidate in candidates:
+                lid = candidate["listingId"]
+                if lid in known:
+                    duplicates.append(line)
+                    continue
+                known.add(lid)
+                added.append(candidate)
+            if len(known) > 1000:
+                raise ValueError("The catalog supports up to 1,000 listings.")
+            if added:
+                updated = [*self.imported_watches, *added]
+                await self.store.exchange("catalog", {"items": updated})
+                self.imported_watches = updated
+            return len(added), duplicates
 
     def accounts(self):
         if "accounts" in self.settings:
@@ -120,6 +146,16 @@ class Collection:
     async def restore(self):
         if not self.store.available:
             return
+        try:
+            catalog = await self.store.exchange("catalog") or {}
+            known = {watch["listingId"] for watch in WATCHES}
+            for item in catalog.get("items", []):
+                if isinstance(item, dict) and catalog_row(item) and item["listingId"] not in known:
+                    self.imported_watches.append(item)
+                    known.add(item["listingId"])
+        except (StorageError, TypeError, AttributeError):
+            self.catalog_storage_error = "Imported catalog unavailable."
+            logger.warning("Could not restore imported watches")
         try:
             self.settings = await self.store.exchange("settings") or {}
         except StorageError as exc:
@@ -182,12 +218,13 @@ class Collection:
         next_index = 0
         stop = asyncio.Event()
         settings = self.settings
+        candidates = self.watches()
         pincode = settings.get("pincode", os.getenv("CHECK_PINCODE", "110001"))
 
         async def worker(pool):
             nonlocal next_index, completed, errors
-            while next_index < len(WATCHES) and not stop.is_set():
-                candidate = WATCHES[next_index]
+            while next_index < len(candidates) and not stop.is_set():
+                candidate = candidates[next_index]
                 next_index += 1
                 try:
                     item = await pool.check(candidate, pincode)
@@ -209,7 +246,7 @@ class Collection:
         status = "complete"
         try:
             async with AccountPool(self.accounts(), verifier=check, client_factory=httpx.AsyncClient) as pool:
-                async with asyncio.timeout(780):
+                async with asyncio.timeout(max(780, len(candidates) * 2)):
                     async with asyncio.TaskGroup() as group:
                         group.create_task(worker(pool))
                         group.create_task(worker(pool))
@@ -256,7 +293,7 @@ class Collection:
         if (scheduled and self.link_revision == revision and self.last_link_started is not None
                 and time.time() < self.last_link_started + self.conversion_interval()):
             return "waiting_for_schedule"
-        candidates = [row for candidate in WATCHES if (row := catalog_row(candidate))
+        candidates = [row for candidate in self.watches() if (row := catalog_row(candidate))
                       and (force or row["id"] not in self.links or self.link_versions.get(row["id"]) != revision)]
         if not candidates:
             return "already_converted"
@@ -295,7 +332,7 @@ class Collection:
             if not token:
                 raise ValueError("Save this provider’s credential first.")
             fresh = {item["id"] for item in self.items}
-            sample = next((item for item in WATCHES if item["listingId"] in fresh), WATCHES[0])
+            sample = next((item for item in self.watches() if item["listingId"] in fresh), WATCHES[0])
             pid, lid = sample["productId"], sample["listingId"]
             result, issue = None, None
             try:
@@ -323,7 +360,7 @@ class Collection:
                 if not identity:
                     raise ValueError("Enter a Flipkart product URL or supported affiliate link for an exact seller listing.")
                 pid, lid, _ = identity
-                if not any(row["listingId"] == lid for row in WATCHES):
+                if not any(row["listingId"] == lid for row in self.watches()):
                     raise ValueError("That exact seller listing is outside the Watch Edit catalog.")
                 clean = normal_link(pid, lid)
                 issue = None
@@ -425,7 +462,7 @@ class Collection:
         offers = {item.get("id"): item for item in self.items}
         links = self.current_links()
         items = []
-        for candidate in WATCHES:
+        for candidate in self.watches():
             row = catalog_row(candidate)
             if row is None:
                 continue
@@ -433,6 +470,10 @@ class Collection:
             values = verified_values(offer, now) if offer else None
             if values:
                 row.update(values)
+                if candidate.get("imported") and isinstance(offer.get("title"), str) and offer["title"].strip():
+                    row["title"] = offer["title"]
+                    if not row.get("brand"):
+                        row["brand"] = catalog_row({**candidate, "title": offer["title"]})["brand"]
                 row["image"] = catalog_image(offer.get("image")) or row["image"]
                 row["gallery"] = list(dict.fromkeys(row["gallery"] + [
                     image for value in offer.get("gallery", [])[:8] if (image := catalog_image(value))
@@ -581,5 +622,5 @@ async def affiliate_refresh(request: Request):
     return JSONResponse({"status": collection.start_links(scheduled=True)}, status_code=202)
 
 
-install_admin(app, lambda: collection, ROOT / "admin", len(WATCHES))
+install_admin(app, lambda: collection, ROOT / "admin")
 app.mount("/", StaticFiles(directory=ROOT / "public", html=True), name="storefront")

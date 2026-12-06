@@ -19,9 +19,14 @@ const stop = document.querySelector('#stop');
 const jobState = document.querySelector('#job-state');
 const conversionProgress = document.querySelector('#conversion-progress');
 const saveStatus = document.querySelector('#save-status');
+const importButton = document.querySelector('#import-watches');
+const importLinks = document.querySelector('#import-links');
+const importResult = document.querySelector('#import-result');
+const importRejected = document.querySelector('#import-rejected');
 let revision;
 let latest;
 let actionBusy = false;
+let importing = false;
 const timestamp = value => value ? new Date(value).toLocaleString('en-IN', {
   dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Asia/Kolkata',
 }) + ' IST' : 'Pending';
@@ -168,6 +173,7 @@ async function testProvider(name) {
 }
 
 function showStatus(settings) {
+  importButton.disabled = importing || !settings.catalogImportReady;
   latest = settings;
   const check = settings.running ? settings.progress : settings.lastRun;
   const state = settings.running ? 'Checking' : settings.paused ? 'Paused' : (settings.lastRun.status || 'Ready');
@@ -342,6 +348,40 @@ run.addEventListener('click', async () => {
   } catch (error) {
     announce(error.message, 'failed');
     run.disabled = false;
+  }
+});
+
+importButton.addEventListener('click', async () => {
+  const links = importLinks.value;
+  if (!links.trim()) {
+    importResult.textContent = 'Paste at least one Flipkart watch link.';
+    importLinks.focus();
+    return;
+  }
+  importing = true;
+  importButton.disabled = true;
+  importLinks.readOnly = true;
+  importResult.textContent = 'Checking links…';
+  importRejected.replaceChildren();
+  importRejected.hidden = true;
+  try {
+    const result = await request('catalog-import', {method: 'POST', body: JSON.stringify({links})});
+    const rows = links.split(/\r\n|[\n\r]/);
+    importResult.textContent = `${result.added} added · ${result.duplicates.length} duplicates skipped · ${result.rejected.length} rejected · ${result.total} in catalog`;
+    for (const {line, reason} of result.rejected) {
+      const item = document.createElement('li');
+      item.textContent = `Line ${line}: ${reason}`;
+      importRejected.append(item);
+    }
+    importRejected.hidden = !result.rejected.length;
+    importLinks.value = result.rejected.map(({line}) => rows[line - 1]).join('\n');
+    request('settings').then(showStatus).catch(() => {});
+  } catch (error) {
+    importResult.textContent = error.message;
+  } finally {
+    importing = false;
+    importLinks.readOnly = false;
+    importButton.disabled = !latest?.catalogImportReady;
   }
 });
 

@@ -13,6 +13,35 @@ from lib.affiliate import ConversionError, convert, normal_link, token_for, veri
 
 
 class AdminTests(unittest.IsolatedAsyncioTestCase):
+    async def test_catalog_import_is_private_deduplicates_and_survives_restart(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
+            "WATCH_LOCAL_STATE_DIR": directory, "WATCH_SETTINGS_KEY": Fernet.generate_key().decode(),
+            "WATCH_ADMIN_ID": "admin", "WATCH_ADMIN_PASSWORD": "fixture-admin-password",
+        }):
+            first = server.Collection()
+            pid, lid = "WAT1234567890123", "LSTWAT1234567890123A"
+            url = normal_link(pid, lid)
+            body = {"links": f"{url}\n{url}&affid=old\nhttps://example.com/watch"}
+            auth = {"Authorization": "Basic " + base64.b64encode(b"admin:fixture-admin-password").decode()}
+            headers = {**auth, "X-Watch-Admin": "control-room"}
+            path = "/api/admin/catalog-import"
+            with patch.object(server, "collection", first):
+                async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url="http://test") as client:
+                    self.assertEqual((await client.post(path, json=body)).status_code, 401)
+                    self.assertEqual((await client.post(path, json=body, headers=auth)).status_code, 403)
+                    result = await client.post(path, json=body, headers=headers)
+                    self.assertEqual(result.status_code, 200, result.text)
+                    self.assertEqual(result.json()["added"], 1)
+                    self.assertEqual(result.json()["duplicates"], [2])
+                    self.assertEqual(result.json()["rejected"][0]["line"], 3)
+                    self.assertNotIn(pid, (await client.get("/")).text)
+                    self.assertEqual((await client.post(path, json={"links": url}, headers=headers)).json()["added"], 0)
+                    self.assertEqual((await client.get("/api/admin/settings", headers=auth)).json()["total"],
+                                     len(server.WATCHES) + 1)
+            restored = server.Collection()
+            await restored.restore()
+            self.assertEqual(restored.watches()[-1]["listingId"], lid)
+
     async def test_render_generated_standard_base64_key(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
             "WATCH_LOCAL_STATE_DIR": directory, "WATCH_SETTINGS_KEY": base64.b64encode(b"\xff" * 32).decode(),

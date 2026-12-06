@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex">
   <title>Control Room · Dialfolio</title>
   <link rel="stylesheet" href="/admin/control.css?v=4">
-  <script src="/admin/control.js?v=6" defer></script>
+  <script src="/admin/control.js?v=7" defer></script>
 </head>
 <body>
   <header><div class="frame"><strong>DIALFOLIO</strong><a href="https://dialfolio-india.onrender.com/">View storefront ↗</a></div></header>
@@ -24,6 +24,15 @@
       <p id="check-issue" class="help" hidden></p>
       <dl id="stats"></dl>
     </section>
+      <section aria-labelledby="import-title">
+        <h2 id="import-title">Import watches</h2>
+        <label for="import-links">Flipkart watch links</label>
+        <textarea id="import-links" rows="5" maxlength="60000" aria-describedby="import-help"></textarea>
+        <p id="import-help" class="help">Paste up to 100 links, one per line. Use links with an exact listing ID. New watches enter the next scan. Use Check now to start one sooner.</p>
+        <button id="import-watches" class="secondary" type="button" disabled>Import watches</button>
+        <p id="import-result" role="status"></p>
+        <ul id="import-rejected" hidden></ul>
+      </section>
       <section aria-labelledby="schedule-title">
         <h2 id="schedule-title">Schedule</h2>
         <div class="schedule">

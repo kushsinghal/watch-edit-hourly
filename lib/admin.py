@@ -1,5 +1,6 @@
 """Owner-only settings and scan controls for The Watch Edit."""
 
+import asyncio
 import base64
 import binascii
 import hmac
@@ -16,7 +17,7 @@ from fastapi import Request
 from fastapi.responses import FileResponse, JSONResponse
 
 from lib.accounts import load_accounts
-from lib.affiliate import PROVIDERS, token_for
+from lib.affiliate import PROVIDERS, resolve_product, token_for
 from lib.settings import StorageError, valid_alert_url
 
 NO_CACHE = {"Cache-Control": "no-store", "X-Robots-Tag": "noindex"}
@@ -61,7 +62,7 @@ def check_write(request):
                                else error("Open the Control Room to make changes", 403))
 
 
-def status_for(collection, count):
+def status_for(collection):
     settings = collection.settings
     try:
         accounts = [{"label": account.label, "proxySet": bool(account.proxy)} for account in collection.accounts()]
@@ -82,7 +83,8 @@ def status_for(collection, count):
         "checkIssue": collection.check_issue(),
         "configured": collection.configured(), "running": running, "progress": collection.progress if running else {},
         "lastRun": collection.report, "lastCheckedAt": collection.updated_at, "nextEligibleAt": next_check,
-        "total": count, "environmentAccounts": "accounts" not in settings,
+        "total": len(collection.watches()), "environmentAccounts": "accounts" not in settings,
+        "catalogImportReady": collection.store.available and not collection.catalog_storage_error,
         "primaryProvider": next(iter(settings.get("providers", {})), None),
         "providerChecks": {name: {key: value for key, value in status.items() if key != "revision"}
                            for name, status in collection.provider_checks.items()
@@ -171,7 +173,7 @@ def updated_settings(body, collection):
     }
 
 
-def install_admin(app, get_collection, assets, count):
+def install_admin(app, get_collection, assets):
     @app.get("/api/admin/visibility")
     async def visibility(request: Request):
         credentials = admin_credentials()
@@ -206,7 +208,7 @@ def install_admin(app, get_collection, assets, count):
 
     @app.get("/api/admin/settings")
     async def settings(request: Request):
-        return denied(request) or JSONResponse(status_for(get_collection(), count), headers=NO_CACHE)
+        return denied(request) or JSONResponse(status_for(get_collection()), headers=NO_CACHE)
 
     @app.put("/api/admin/settings")
     async def save(request: Request):
@@ -236,7 +238,55 @@ def install_admin(app, get_collection, assets, count):
             except ValueError as exc:
                 return error(str(exc), 400)
             collection.settings = settings
-        return JSONResponse(status_for(collection, count), headers=NO_CACHE)
+        return JSONResponse(status_for(collection), headers=NO_CACHE)
+
+    @app.post("/api/admin/catalog-import")
+    async def catalog_import(request: Request):
+        blocked = check_write(request)
+        if blocked:
+            return blocked
+        collection = get_collection()
+        if not collection.store.available or collection.catalog_storage_error:
+            return error("Connect persistent catalog storage before importing watches.", 503)
+        raw = bytearray()
+        async for chunk in request.stream():
+            raw.extend(chunk)
+            if len(raw) > 65536:
+                return error("Import is too large.", 413)
+        try:
+            body = json.loads(raw)
+        except (ValueError, UnicodeError):
+            return error("Import must be valid JSON.", 400)
+        if not isinstance(body, dict) or not isinstance(body.get("links"), str):
+            return error("Paste one Flipkart link per line.", 400)
+        lines = [(number, link.strip()) for number, link in enumerate(body["links"].splitlines(), 1) if link.strip()]
+        if not 1 <= len(lines) <= 100:
+            return error("Enter between 1 and 100 links per import.", 400)
+        async with httpx.AsyncClient(timeout=4, follow_redirects=False, trust_env=False) as client:
+            slots = asyncio.Semaphore(8)
+
+            async def resolve_line(number, link):
+                try:
+                    async with slots, asyncio.timeout(5):
+                        item = await resolve_product(client, link) if len(link) <= 4096 else None
+                except (httpx.HTTPError, TimeoutError, ValueError):
+                    return number, None, "Link could not be resolved. Try the direct Flipkart URL."
+                if not item or len(item[1]) > 40:
+                    return number, None, "Use a Flipkart watch link with an exact listing ID (lid)."
+                pid, lid, _ = item
+                return number, {"productId": pid, "listingId": lid, "title": f"Watch {pid}", "imported": True}, None
+
+            results = await asyncio.gather(*(resolve_line(number, link) for number, link in lines))
+        candidates = [(line, item) for line, item, issue in results if item]
+        rejected = [{"line": line, "reason": issue} for line, item, issue in results if issue]
+        try:
+            added, duplicates = await collection.import_watches(candidates)
+        except StorageError as exc:
+            return error(str(exc), 503)
+        except ValueError as exc:
+            return error(str(exc), 400)
+        return JSONResponse({"added": added, "duplicates": duplicates, "rejected": rejected,
+                             "total": len(collection.watches())}, headers=NO_CACHE)
 
     @app.post("/api/admin/scan")
     async def scan(request: Request):
