@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from lib.accounts import AccountPool, AccountSettingsError, load_accounts
 from lib.admin import NO_CACHE, denied, install_admin
 from lib.affiliate import ConversionError, convert, http_issue, normal_link, resolve_product, valid_short_link
-from lib.catalog_identity import HOME_TYPES, valid_catalog_pid
+from lib.catalog_identity import HOME_TYPES, SECTIONS, section_for, valid_catalog_pid
 from lib.flipkart import AuthenticationRequired, CheckUnavailable, check
 from lib.settings import Store, StorageError, valid_alert_url
 
@@ -49,15 +49,18 @@ def catalog_image(value):
 def catalog_row(candidate):
     pid, lid, title = candidate.get("productId"), candidate.get("listingId"), candidate.get("title")
     product_type = candidate.get("productType")
-    prefix = HOME_TYPES.get(product_type) if isinstance(product_type, str) else "WAT"
-    if (not prefix or not valid_catalog_pid(pid, prefix)
+    section = section_for(candidate)
+    legacy_home = section == "home" and not candidate.get("section")
+    prefix = "WAT" if section == "watches" else HOME_TYPES.get(product_type) if legacy_home and isinstance(product_type, str) else None
+    if (section not in SECTIONS or not valid_catalog_pid(pid, prefix)
+            or (legacy_home and not prefix)
             or not isinstance(lid, str) or not re.fullmatch(r"LST" + re.escape(pid) + r"[A-Z0-9]+", lid)
             or not isinstance(title, str) or not title.strip()):
         return None
-    brand = next((brand for brand in BRANDS if re.search(r"\b" + re.escape(brand) + r"\b", title, re.I)), None) if not product_type else None
+    brand = next((brand for brand in BRANDS if re.search(r"\b" + re.escape(brand) + r"\b", title, re.I)), None) if section == "watches" else None
     return {
         "id": lid, "productId": pid, "title": title.strip(), "brand": brand or candidate.get("brand"),
-        "productType": product_type,
+        "productType": product_type, "section": section,
         "image": catalog_image(candidate.get("image")),
         "gallery": [image for value in candidate.get("gallery", [])[:8] if (image := catalog_image(value))],
         "specs": candidate.get("specs", {}),
@@ -110,20 +113,20 @@ class Collection:
         self.last_link_started = None
         self.provider_checks = {}
         self.stop_conversion = False
-        self.imported_watches = []
+        self.imported_products = []
         self.catalog_storage_error = None
 
     def watches(self):
-        return [*WATCHES, *self.imported_watches]
+        return [*WATCHES, *(item for item in self.imported_products if section_for(item) == "watches")]
 
     def candidates(self):
-        return [*self.watches(), *HOME_ESSENTIALS]
+        return [*WATCHES, *self.imported_products, *HOME_ESSENTIALS]
 
-    async def import_watches(self, candidates):
+    async def import_products(self, candidates):
         async with self.lock:
             if self.catalog_storage_error:
-                raise StorageError("Restore catalog storage before importing watches.")
-            known = {watch["listingId"] for watch in self.watches()}
+                raise StorageError("Restore catalog storage before importing products.")
+            known = {item["listingId"] for item in self.candidates()}
             added, duplicates = [], []
             for line, candidate in candidates:
                 lid = candidate["listingId"]
@@ -132,13 +135,13 @@ class Collection:
                     continue
                 known.add(lid)
                 added.append(candidate)
-            if len(known) > 1000:
-                raise ValueError("The catalog supports up to 1,000 listings.")
+            if len(self.watches()) + sum(section_for(item) == "watches" for item in added) > 1000:
+                raise ValueError("The watch catalog supports up to 1,000 listings.")
             if added:
-                updated = [*self.imported_watches, *added]
+                updated = [*self.imported_products, *added]
                 await self.store.exchange("catalog", {"items": updated})
-                self.imported_watches = updated
-            return len(added), duplicates
+                self.imported_products = updated
+            return added, duplicates
 
     def accounts(self):
         if "accounts" in self.settings:
@@ -156,11 +159,10 @@ class Collection:
             return
         try:
             catalog = await self.store.exchange("catalog") or {}
-            known = {watch["listingId"] for watch in WATCHES}
+            known = {item["listingId"] for item in [*WATCHES, *HOME_ESSENTIALS]}
             for item in catalog.get("items", []):
-                if (isinstance(item, dict) and valid_catalog_pid(item.get("productId"), "WAT")
-                        and catalog_row(item) and item["listingId"] not in known):
-                    self.imported_watches.append(item)
+                if isinstance(item, dict) and catalog_row(item) and item["listingId"] not in known:
+                    self.imported_products.append(item)
                     known.add(item["listingId"])
         except (StorageError, TypeError, AttributeError):
             self.catalog_storage_error = "Imported catalog unavailable."
@@ -227,11 +229,11 @@ class Collection:
         stop = asyncio.Event()
         settings = self.settings
         candidates = self.candidates()
-        home_total = sum(bool(candidate.get("productType")) for candidate in candidates)
         sections = {
-            "watches": {"total": len(candidates) - home_total, "checked": 0, "errors": 0, "eligible": 0},
-            "home": {"total": home_total, "checked": 0, "errors": 0, "eligible": 0},
+            name: {"total": 0, "checked": 0, "errors": 0, "eligible": 0} for name in ("watches", "home")
         }
+        for candidate in candidates:
+            sections.setdefault(section_for(candidate), {"total": 0, "checked": 0, "errors": 0, "eligible": 0})["total"] += 1
         pincode = settings.get("pincode", os.getenv("CHECK_PINCODE", "110001"))
 
         def scan_stats():
@@ -249,7 +251,7 @@ class Collection:
             while next_index < len(candidates) and not stop.is_set():
                 candidate = candidates[next_index]
                 next_index += 1
-                section = sections["home" if candidate.get("productType") else "watches"]
+                section = sections[section_for(candidate)]
                 try:
                     item = await pool.check(candidate, pincode)
                     section["checked"] += 1
@@ -517,11 +519,11 @@ class Collection:
     def available_counts(self):
         now = datetime.now(timezone.utc)
         offers = {item.get("id"): item for item in self.items}
-        counts = {"watches": 0, "home": 0}
+        counts = dict.fromkeys(SECTIONS, 0)
         for candidate in self.candidates():
             offer = offers.get(candidate.get("listingId"))
             if offer and verified_values(offer, now) and catalog_row(candidate):
-                counts["home" if candidate.get("productType") else "watches"] += 1
+                counts[section_for(candidate)] += 1
         return counts
 
     def alert_links(self):
@@ -599,15 +601,21 @@ async def storefront():
     snapshot = collection.public(include_home=True)
     cards = []
     home_cards = []
+    other_cards = {}
     for row in snapshot["items"]:
-        if row["offerStatus"] != "verified" and (row["productType"] or not snapshot["showUnverified"]):
+        if row["offerStatus"] != "verified" and (row["section"] != "watches" or not snapshot["showUnverified"]):
             continue
         card = {key: row[key] for key in SHOP_FIELDS}
         card["image"] = card["image"] or next(iter(row["gallery"]), None)
         card["url"] = row["url"] or row["directUrl"]
         card["affiliate"] = row["affiliate"]
-        (home_cards if row["productType"] else cards).append(card)
-    snapshot = {"items": cards, "homeItems": home_cards, "updatedAt": snapshot["updatedAt"],
+        if row["section"] == "watches":
+            cards.append(card)
+        elif row["section"] == "home":
+            home_cards.append(card)
+        else:
+            other_cards.setdefault(row["section"], []).append(card)
+    snapshot = {"items": cards, "homeItems": home_cards, "sections": other_cards, "updatedAt": snapshot["updatedAt"],
                 "showUnverified": snapshot["showUnverified"], "status": snapshot["status"],
                 "alerts": collection.alert_links()}
     data = json.dumps(snapshot, separators=(",", ":")).replace("<", r"\u003c")

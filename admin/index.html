@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex">
   <title>Control Room · Dialfolio</title>
   <link rel="stylesheet" href="/admin/control.css?v=4">
-  <script src="/admin/control.js?v=8" defer></script>
+  <script src="/admin/control.js?v=9" defer></script>
 </head>
 <body>
   <header><div class="frame"><strong>DIALFOLIO</strong><a href="https://dialfolio-india.onrender.com/">View storefront ↗</a></div></header>
@@ -41,6 +41,16 @@
           <label class="checkbox"><input id="pause" type="checkbox"> Pause scheduled checks</label>
         </div>
         <p class="help">Scheduled scans can start at least 5 minutes apart while Dialfolio is awake. A new scan waits for the previous one to finish. The external trigger checks for due jobs every 15 minutes.</p>
+      </section>
+      <section aria-labelledby="dealloot-import-title">
+        <h2 id="dealloot-import-title">Import non-priority products from DealLoot</h2>
+        <p class="help">Use your DealLoot dashboard sign-in. Dialfolio uses it for this import and verifies each listing before publishing an offer.</p>
+        <div class="schedule">
+          <label>DealLoot username <input id="dealloot-user" autocomplete="off" maxlength="512"></label>
+          <label>DealLoot password <input id="dealloot-password" type="password" autocomplete="off" maxlength="512"></label>
+        </div>
+        <button id="dealloot-import" class="secondary" type="button" disabled>Import from DealLoot</button>
+        <p id="dealloot-import-result" role="status" hidden></p>
       </section>
       <section aria-labelledby="accounts-title">
         <div class="section-head"><h2 id="accounts-title">Flipkart accounts</h2><button id="add" type="button" class="secondary">Add account</button></div>

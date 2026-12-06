@@ -20,6 +20,9 @@ const jobState = document.querySelector('#job-state');
 const conversionProgress = document.querySelector('#conversion-progress');
 const saveStatus = document.querySelector('#save-status');
 const importButton = document.querySelector('#import-watches');
+const deallootImport = document.querySelector('#dealloot-import');
+const deallootSections = {'personal-care': 'Personal Care', electronics: 'Electronics', grocery: 'Grocery', other: 'Other Deals'};
+let importingDealLoot = false;
 const importLinks = document.querySelector('#import-links');
 const importResult = document.querySelector('#import-result');
 const importRejected = document.querySelector('#import-rejected');
@@ -174,6 +177,7 @@ async function testProvider(name) {
 
 function showStatus(settings) {
   importButton.disabled = importing || !settings.catalogImportReady;
+  deallootImport.disabled = importingDealLoot || !settings.catalogImportReady;
   latest = settings;
   const check = settings.running ? settings.progress : settings.lastRun;
   const state = settings.running ? 'Checking' : settings.paused ? 'Paused' : (settings.lastRun.status || 'Ready');
@@ -181,12 +185,19 @@ function showStatus(settings) {
   const speed = check.checksPerMinute ?? (check.seconds > 0 ? (check.checked || 0) * 60 / check.seconds : null);
   const sections = check.sections || {};
   const checkedCount = name => sections[name] ? `${sections[name].checked} / ${sections[name].total}` : '—';
+  const extraStats = {};
+  for (const [name, label] of Object.entries(deallootSections)) {
+    if (!sections[name] && !counts[name]) continue;
+    extraStats[`${label} checked`] = checkedCount(name);
+    extraStats[`${label} available`] = counts[name] ?? '—';
+  }
   stats.replaceChildren();
   for (const [label, value] of Object.entries({
     Status: state, Checked: (check.checked ?? 0) + ' / ' + (check.total ?? settings.total),
     'Checks per minute': speed == null ? '—' : speed.toLocaleString('en-IN', {maximumFractionDigits: 1}),
     'Watches checked': checkedCount('watches'), 'Home Essentials checked': checkedCount('home'),
     'Watches available': counts.watches ?? '—', 'Home Essentials available': counts.home ?? '—',
+    ...extraStats,
     'Eligible this scan': check.eligible ?? 0,
     'Check errors': check.errors ?? 0, 'Last check finished': timestamp(settings.lastRun.finishedAt || settings.lastCheckedAt),
     'Last offer update': timestamp(settings.lastCheckedAt),
@@ -356,6 +367,34 @@ run.addEventListener('click', async () => {
   } catch (error) {
     announce(error.message, 'failed');
     run.disabled = false;
+  }
+});
+
+deallootImport.addEventListener('click', async () => {
+  const user = document.querySelector('#dealloot-user');
+  const password = document.querySelector('#dealloot-password');
+  const result = document.querySelector('#dealloot-import-result');
+  result.hidden = false;
+  if (!user.value.trim() || !password.value) {
+    result.textContent = 'Enter your DealLoot username and password.';
+    return;
+  }
+  importingDealLoot = true;
+  deallootImport.disabled = true;
+  result.textContent = 'Reading the DealLoot catalog…';
+  try {
+    const requestBody = JSON.stringify({username: user.value.trim(), password: password.value});
+    password.value = '';
+    const imported = await request('dealloot-import', {method: 'POST', body: requestBody});
+    const titles = {watches: 'Watches', home: 'Home Essentials', ...deallootSections};
+    const groups = Object.entries(imported.sections).map(([name, count]) => `${titles[name]} ${count}`).join(', ');
+    result.textContent = `${imported.added} added${groups ? ` (${groups})` : ''} · ${imported.duplicates} already tracked · ${imported.priority} priority skipped · ${imported.missingDetails} missing listing details.`;
+    request('settings').then(showStatus).catch(() => {});
+  } catch (error) {
+    result.textContent = error.message;
+  } finally {
+    importingDealLoot = false;
+    deallootImport.disabled = !latest?.catalogImportReady;
   }
 });
 

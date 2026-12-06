@@ -72,7 +72,8 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
         }]
         with patch.object(server, 'WATCHES', [watch]), patch.object(server, 'HOME_ESSENTIALS', [home, unchecked]):
             response = await self.client.get('/?section=home')
-            self.assertEqual(self.collection.available_counts(), {"watches": 0, "home": 1})
+            counts = self.collection.available_counts()
+            self.assertEqual((counts['watches'], counts['home']), (0, 1))
         payload = json.loads(re.search(r'<script type="application/json" id="shop-data">(.*?)</script>', response.text)[1])
         self.assertEqual([row['title'] for row in payload['items']], [watch['title']])
         self.assertEqual([row['title'] for row in payload['homeItems']], [home['title']])

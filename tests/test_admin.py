@@ -61,6 +61,41 @@ class AdminTests(unittest.IsolatedAsyncioTestCase):
             await store.exchange("settings", {"paused": True})
             self.assertEqual(await store.exchange("settings"), {"paused": True})
 
+    async def test_dealloot_import_filters_priority_and_persists_categorized_exact_listings(self):
+        pid = "CBK1234567890123"
+        lid = "LST" + pid + "A"
+        rows = [
+            {"productId": pid, "trackedListingId": lid, "priority": False, "title": "Body Wash Combo"},
+            {"productId": "CBK1234567890124", "listingId": "LSTCBK1234567890124A", "priority": True,
+             "title": "Priority Shampoo"},
+            {"productId": "CBK1234567890125", "priority": False, "title": "Shampoo without a listing"},
+        ]
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
+            "WATCH_LOCAL_STATE_DIR": directory, "WATCH_SETTINGS_KEY": Fernet.generate_key().decode(),
+            "WATCH_ADMIN_ID": "admin", "WATCH_ADMIN_PASSWORD": "fixture-admin-password",
+        }):
+            collection = server.Collection()
+            endpoint = "/api/admin/dealloot-import"
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url="http://test") as client:
+                with patch.object(server, "collection", collection):
+                    self.assertEqual((await client.post(endpoint)).status_code, 401)
+                    mock_client = AsyncMock()
+                    mock_client.get.return_value = httpx.Response(200, json={"matches": rows}, request=httpx.Request("GET", "https://dealloot.duckdns.org/api/catalogue"))
+                    auth = {"X-Watch-Admin": "control-room"}
+                    login = {"username": "fixture-user", "password": "fixture-source-password"}
+                    with patch("lib.admin.httpx.AsyncClient") as remote:
+                        remote.return_value.__aenter__.return_value = mock_client
+                        first = await client.post(endpoint, headers=auth, auth=("admin", "fixture-admin-password"), json=login)
+                        again = await client.post(endpoint, headers=auth, auth=("admin", "fixture-admin-password"), json=login)
+                    self.assertEqual(first.json(), {"added": 1, "duplicates": 0, "priority": 1, "missingDetails": 1,
+                                                    "sections": {"personal-care": 1}})
+                    self.assertEqual(again.json()["duplicates"], 1)
+                    self.assertNotIn(lid, (await client.get("/")).text)
+            restored = server.Collection()
+            await restored.restore()
+            self.assertEqual(restored.imported_products[0]["listingId"], lid)
+            self.assertNotIn(login["password"], str(await restored.store.exchange("catalog")))
+
     async def test_private_settings_survive_restart_and_hide_secrets(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
             "WATCH_LOCAL_STATE_DIR": directory, "WATCH_SETTINGS_KEY": Fernet.generate_key().decode(),

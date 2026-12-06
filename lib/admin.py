@@ -9,6 +9,7 @@ import os
 import re
 import secrets
 import time
+from collections import Counter
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -18,12 +19,14 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from lib.accounts import load_accounts
 from lib.affiliate import PROVIDERS, resolve_product, token_for
+from lib.catalog_identity import dealloot_candidates, section_for
 from lib.settings import StorageError, valid_alert_url
 
 NO_CACHE = {"Cache-Control": "no-store", "X-Robots-Tag": "noindex"}
 VISIBILITY_COOKIE = "watch_edit_admin"
 VISIBILITY_TTL = 8 * 3600
 VISIBILITY_KEY = secrets.token_bytes(32)
+DEALLOOT_CATALOG = "https://dealloot.duckdns.org/api/catalogue"
 
 
 def admin_credentials():
@@ -283,13 +286,56 @@ def install_admin(app, get_collection, assets):
         candidates = [(line, item) for line, item, issue in results if item]
         rejected = [{"line": line, "reason": issue} for line, item, issue in results if issue]
         try:
-            added, duplicates = await collection.import_watches(candidates)
+            added, duplicates = await collection.import_products(candidates)
         except StorageError as exc:
             return error(str(exc), 503)
         except ValueError as exc:
             return error(str(exc), 400)
-        return JSONResponse({"added": added, "duplicates": duplicates, "rejected": rejected,
+        return JSONResponse({"added": len(added), "duplicates": duplicates, "rejected": rejected,
                              "total": len(collection.watches())}, headers=NO_CACHE)
+
+    @app.post("/api/admin/dealloot-import")
+    async def dealloot_import(request: Request):
+        blocked = check_write(request)
+        if blocked:
+            return blocked
+        collection = get_collection()
+        if not collection.store.available or collection.catalog_storage_error:
+            return error("Connect persistent catalog storage before importing products.", 503)
+        raw = bytearray()
+        async for chunk in request.stream():
+            raw.extend(chunk)
+            if len(raw) > 4096:
+                return error("Import request is too large.", 413)
+        try:
+            body = json.loads(raw)
+        except (ValueError, UnicodeError):
+            return error("Enter your DealLoot sign-in details.", 400)
+        user = body.get("username") if isinstance(body, dict) else None
+        password = body.get("password") if isinstance(body, dict) else None
+        if not all(isinstance(value, str) and 0 < len(value) <= 512 for value in (user, password)) or ":" in user:
+            return error("Enter your DealLoot sign-in details.", 400)
+        try:
+            async with httpx.AsyncClient(timeout=15, follow_redirects=False, trust_env=False) as client:
+                response = await client.get(DEALLOOT_CATALOG, auth=httpx.BasicAuth(user, password))
+            if response.status_code in (401, 403):
+                return error("DealLoot rejected the sign-in details.", 422)
+            response.raise_for_status()
+            source = response.json()
+            rows = source.get("matches") if isinstance(source, dict) else None
+            if not isinstance(rows, list) or any(not isinstance(row, dict) or type(row.get("priority")) is not bool for row in rows):
+                return error("DealLoot did not return the authenticated catalog.", 502)
+        except (httpx.HTTPError, ValueError):
+            return error("Could not read the DealLoot catalog. Try again.", 502)
+        candidates, skipped = dealloot_candidates(rows)
+        try:
+            added, duplicates = await collection.import_products(candidates)
+        except StorageError as exc:
+            return error(str(exc), 503)
+        except ValueError as exc:
+            return error(str(exc), 400)
+        return JSONResponse({"added": len(added), "duplicates": len(duplicates), **skipped,
+                             "sections": dict(Counter(section_for(item) for item in added))}, headers=NO_CACHE)
 
     @app.post("/api/admin/scan")
     async def scan(request: Request):
